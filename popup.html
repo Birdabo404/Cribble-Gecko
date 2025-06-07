@@ -1,14 +1,131 @@
-<!DOCTYPE html>
+`<!DOCTYPE html>
 <html>
+<head>
+  <style>
+    body {
+      width: 320px;
+      padding: 0;
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: linear-gradient(135deg, #23283c 0%, #764ba2 100%);
+      color: white;
+    }
+    .container {
+      padding: 20px;
+    }
+    .header {
+      text-align: center;
+      margin-bottom: 20px;
+    }
+    .logo {
+      font-size: 24px;
+      font-weight: bold;
+      margin-bottom: 5px;
+    }
+    .tagline {
+      font-size: 12px;
+      opacity: 0.8;
+    }
+    .stats-card {
+      background: rgba(255,255,255,0.1);
+      border-radius: 12px;
+      padding: 15px;
+      margin-bottom: 15px;
+      backdrop-filter: blur(10px);
+    }
+    .score-circle {
+      width: 80px;
+      height: 80px;
+      border-radius: 50%;
+      margin: 0 auto 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 24px;
+      font-weight: bold;
+      border: 3px solid;
+    }
+    .score-good { border-color: #4CAF50; background: rgba(76,175,80,0.2); }
+    .score-medium { border-color: #FF9800; background: rgba(255,152,0,0.2); }
+    .score-bad { border-color: #F44336; background: rgba(244,67,54,0.2); }
+    .stat-row {
+      display: flex;
+      justify-content: space-between;
+      margin: 8px 0;
+      font-size: 14px;
+    }
+    .rank-badge {
+      background: rgba(255,255,255,0.2);
+      padding: 4px 12px;
+      border-radius: 20px;
+      font-size: 12px;
+      text-align: center;
+      margin: 10px 0;
+    }
+    .btn {
+      background: rgba(255,255,255,0.2);
+      border: none;
+      color: white;
+      padding: 10px 20px;
+      border-radius: 8px;
+      cursor: pointer;
+      width: 100%;
+      margin-top: 10px;
+      font-size: 14px;
+    }
+    .btn:hover {
+      background: rgba(255,255,255,0.3);
+    }
+    .ai-sites {
+      font-size: 12px;
+      margin-top: 10px;
+    }
+    .site-item {
+      display: flex;
+      justify-content: space-between;
+      padding: 4px 0;
+    }
+  </style>
+</head>
 <body>
   <div class="container">
-    <h1>🛡️ Cribble</h1>
-    <div id="stats">
-      <p>Today's AI visits: <span id="count">0</span></p>
-      <p>Your score: <span id="score">100</span>/100</p>
+    <div class="header">
+      <div class="logo">🛡️ Cribble</div>
+      <div class="tagline">Track your AI dependency</div>
     </div>
-    <button id="settings">Settings</button>
+    
+    <div class="stats-card">
+      <div id="scoreCircle" class="score-circle">
+        <span id="score">100</span>
+      </div>
+      <div class="rank-badge">
+        <span id="rank">AI Minimalist</span>
+      </div>
+      
+      <div class="stat-row">
+        <span>Today's AI visits:</span>
+        <span id="todayVisits">0</span>
+      </div>
+      <div class="stat-row">
+        <span>Time spent today:</span>
+        <span id="timeSpent">0m</span>
+      </div>
+      <div class="stat-row">
+        <span>Total visits:</span>
+        <span id="totalVisits">0</span>
+      </div>
+    </div>
+    
+    <div class="stats-card">
+      <div style="font-size: 14px; font-weight: bold; margin-bottom: 10px;">Today's AI Usage</div>
+      <div id="aiSites" class="ai-sites">
+        <div class="site-item">No AI visits today! 🎉</div>
+      </div>
+    </div>
+    
+    <button id="resetBtn" class="btn">Reset Today's Stats</button>
+    <button id="leaderboardBtn" class="btn">View Leaderboard</button>
   </div>
   <script src="popup.js"></script>
 </body>
-</html>
+</html>`
