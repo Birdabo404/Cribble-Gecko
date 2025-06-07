@@ -2,18 +2,22 @@
   "manifest_version": 3,
   "name": "Cribble AI Tracker",
   "version": "1.0.0",
-  "description": "Track your AI dependency score",
-  "permissions": ["tabs", "storage"],
+  "description": "Track your AI dependency score and compete with other developers",
+  "permissions": ["tabs", "storage", "activeTab"],
   "background": {
     "service_worker": "background.js"
   },
   "action": {
     "default_popup": "popup/popup.html",
-    "default_icon": "icons/icon128.png"
+    "default_icon": {
+      "16": "icons/16x16.png",
+      "48": "icons/48x48.png",
+      "128": "icons/128x128.png"
+    }
   },
   "icons": {
-    "16": "icons/icon16.png",
-    "48": "icons/icon48.png",
-    "128": "icons/icon128.png"
+    "16": "icons/16x16.png",
+    "48": "icons/48x48.png",
+    "128": "icons/128x128.png"
   }
 }
