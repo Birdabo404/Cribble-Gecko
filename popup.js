@@ -1,79 +1,312 @@
-document.addEventListener('DOMContentLoaded', () => {
-  const today = new Date().toISOString().split('T')[0];
-  
-  // Get all stored data
-  chrome.storage.local.get(['dailyStats', 'timeTracking', 'totalScore', 'userStats'], (data) => {
-    const dailyStats = data.dailyStats || {};
-    const timeTracking = data.timeTracking || {};
-    const totalScore = data.totalScore || 100;
-    const userStats = data.userStats || {};
-    
-    // Update score display
-    const scoreEl = document.getElementById('score');
-    const scoreCircle = document.getElementById('scoreCircle');
-    scoreEl.textContent = totalScore;
-    
-    // Style score circle based on score
-    scoreCircle.className = 'score-circle ' + 
-      (totalScore >= 70 ? 'score-good' : 
-       totalScore >= 40 ? 'score-medium' : 'score-bad');
-    
-    // Update rank
-    document.getElementById('rank').textContent = userStats.rank || 'AI Minimalist';
-    
-    // Calculate today's visits
-    const todayStats = dailyStats[today] || {};
-    const todayVisits = Object.values(todayStats).reduce((sum, count) => sum + count, 0);
-    document.getElementById('todayVisits').textContent = todayVisits;
-    
-    // Calculate today's time spent
-    const todayTime = timeTracking[today] || {};
-    const totalTimeMs = Object.values(todayTime).reduce((sum, time) => sum + time, 0);
-    const totalTimeMin = Math.round(totalTimeMs / (1000 * 60));
-    document.getElementById('timeSpent').textContent = totalTimeMin + 'm';
-    
-    // Update total visits
-    document.getElementById('totalVisits').textContent = userStats.totalVisits || 0;
-    
-    // Show AI sites breakdown
-    const aiSitesEl = document.getElementById('aiSites');
-    if (todayVisits > 0) {
-      aiSitesEl.innerHTML = '';
-      Object.entries(todayStats).forEach(([domain, count]) => {
-        const timeForSite = Math.round((todayTime[domain] || 0) / (1000 * 60));
-        aiSitesEl.innerHTML += `
-          <div class="site-item">
-            <span>${domain.replace('www.', '')}</span>
-            <span>${count} visits, ${timeForSite}m</span>
-          </div>
-        `;
-      });
+let realtimeData = {
+  totalActiveTime: 0,
+  totalTime: 0,
+  sessions: []
+};
+
+let updateInterval;
+
+document.addEventListener('DOMContentLoaded', async () => {
+  await loadDashboard();
+  startRealtimeUpdates();
+  setupEventListeners();
+});
+
+function setupEventListeners() {
+  document.getElementById('resetBtn')?.addEventListener('click', resetTodayStats);
+}
+
+function startRealtimeUpdates() {
+  // Get initial realtime data
+  chrome.runtime.sendMessage({ type: 'GET_REALTIME_DATA' }, (response) => {
+    if (response) {
+      realtimeData = response;
+      updateRealtimeDisplay();
     }
   });
+
+  // Listen for realtime updates from background
+  chrome.runtime.onMessage.addListener((message) => {
+    if (message.type === 'REALTIME_UPDATE') {
+      realtimeData = message.data;
+      updateRealtimeDisplay();
+    }
+  });
+
+  // Force update display every second for live timer effect
+  if (updateInterval) clearInterval(updateInterval);
+  updateInterval = setInterval(() => {
+    updateRealtimeDisplay();
+  }, 1000);
+}
+
+function updateRealtimeDisplay() {
+  const now = Date.now();
   
-  // Reset button
-  document.getElementById('resetBtn').addEventListener('click', () => {
+  // Get base times from stored data
+  chrome.storage.local.get(['activeTimeTracking', 'timeTracking'], (data) => {
     const today = new Date().toISOString().split('T')[0];
-    chrome.storage.local.get(['dailyStats', 'timeTracking'], (data) => {
-      const dailyStats = data.dailyStats || {};
-      const timeTracking = data.timeTracking || {};
-      
-      delete dailyStats[today];
-      delete timeTracking[today];
-      
-      chrome.storage.local.set({ 
-        dailyStats, 
-        timeTracking,
-        totalScore: 100 
-      }, () => {
-        window.location.reload();
+    const storedActiveTime = data.activeTimeTracking?.[today] || {};
+    const storedTotalTime = data.timeTracking?.[today] || {};
+    
+    // Calculate stored totals
+    let baseActiveTime = Object.values(storedActiveTime).reduce((sum, time) => sum + time, 0);
+    let baseTotalTime = Object.values(storedTotalTime).reduce((sum, time) => sum + time, 0);
+    
+    // Add current live session times
+    let liveActiveTime = baseActiveTime;
+    let liveTotalTime = baseTotalTime;
+    
+    if (realtimeData.sessions) {
+      realtimeData.sessions.forEach(session => {
+        if (session.isActive) {
+          // Add time since last update for active sessions
+          const timeSinceUpdate = now - realtimeData.timestamp;
+          liveActiveTime += timeSinceUpdate;
+          liveTotalTime += timeSinceUpdate;
+        }
       });
-    });
+    }
+
+    // Update active time display with live indicator
+    const activeTimeElement = document.getElementById('activeTime');
+    if (activeTimeElement) {
+      const hasActiveSessions = realtimeData.sessions?.some(s => s.isActive) || false;
+      activeTimeElement.innerHTML = hasActiveSessions 
+        ? `${formatTime(liveActiveTime)}<span class="live-indicator"></span>`
+        : formatTime(liveActiveTime);
+    }
+
+    // Update total time display
+    const totalTimeElement = document.getElementById('totalTime');
+    if (totalTimeElement) {
+      totalTimeElement.textContent = formatTime(liveTotalTime);
+    }
+
+    // Update efficiency
+    const efficiency = liveTotalTime > 0 ? Math.round((liveActiveTime / liveTotalTime) * 100) : 100;
+    const efficiencyElement = document.getElementById('efficiency');
+    const efficiencyBar = document.getElementById('efficiencyBar');
+    
+    if (efficiencyElement) {
+      efficiencyElement.textContent = `${efficiency}%`;
+      // Color code efficiency
+      const color = efficiency >= 70 ? '#10b981' : efficiency >= 40 ? '#f59e0b' : '#ef4444';
+      efficiencyElement.style.color = color;
+    }
+    
+    if (efficiencyBar) {
+      efficiencyBar.style.width = `${efficiency}%`;
+    }
   });
+}
+
+async function loadDashboard() {
+  try {
+    const data = await chrome.storage.local.get([
+      'dailyStats', 
+      'timeTracking', 
+      'activeTimeTracking',
+      'totalScore', 
+      'userStats'
+    ]);
+    
+    const today = new Date().toISOString().split('T')[0];
+    const todayStats = data.dailyStats?.[today] || {};
+    const todayTime = data.timeTracking?.[today] || {};
+    const todayActiveTime = data.activeTimeTracking?.[today] || {};
+    const userStats = data.userStats || {};
+    const score = data.totalScore || 100;
+    
+    // Calculate today's totals
+    const todayVisits = Object.values(todayStats).reduce((sum, count) => sum + count, 0);
+    const todayTotalTime = Object.values(todayTime).reduce((sum, time) => sum + time, 0);
+    const todayActiveTimeTotal = Object.values(todayActiveTime).reduce((sum, time) => sum + time, 0);
+    
+    // Update main score display and rank
+    const newRank = calculateRank(todayActiveTimeTotal, todayVisits);
+    updateScoreDisplay(score, newRank);
+    
+    // Update visits display
+    const visitsElement = document.getElementById('todayVisits');
+    if (visitsElement) visitsElement.textContent = todayVisits;
+    
+    // Update site breakdown
+    updateSiteBreakdown(todayStats, todayTime, todayActiveTime);
+    
+  } catch (error) {
+    console.error('Error loading dashboard:', error);
+  }
+}
+
+function calculateRank(activeTimeToday, visitsToday) {
+  const activeMinutes = activeTimeToday / 60000;
   
-  // Leaderboard button (placeholder for now)
-  document.getElementById('leaderboardBtn').addEventListener('click', () => {
-    // TODO: Open leaderboard page
-    chrome.tabs.create({ url: 'https://cribble.dev/leaderboard' });
-  });
+  if (activeMinutes < 15 && visitsToday < 5) return 'AI Minimalist';
+  if (activeMinutes < 60 && visitsToday < 15) return 'Balanced Coder';
+  if (activeMinutes < 120 && visitsToday < 25) return 'AI Helper';
+  if (activeMinutes < 240 && visitsToday < 40) return 'AI Dependent';
+  return 'AI Addict';
+}
+
+function updateScoreDisplay(score, rank) {
+  const scoreElement = document.getElementById('score');
+  const rankElement = document.getElementById('rank');
+  const progressRing = document.querySelector('.progress-ring-circle');
+  
+  if (scoreElement) scoreElement.textContent = Math.round(score);
+  if (rankElement) rankElement.textContent = rank;
+  
+  // Update progress ring
+  if (progressRing) {
+    const circumference = 2 * Math.PI * 30; // radius = 30
+    const offset = circumference - (score / 100) * circumference;
+    progressRing.style.strokeDasharray = circumference;
+    progressRing.style.strokeDashoffset = offset;
+    
+    // Color based on score
+    const color = score >= 70 ? '#10b981' : score >= 40 ? '#f59e0b' : '#ef4444';
+    progressRing.style.stroke = color;
+  }
+}
+
+function updateSiteBreakdown(stats, timeData, activeTimeData) {
+  const container = document.getElementById('siteBreakdown');
+  if (!container) return;
+  
+  // Combine all sites from stats and time data
+  const allSites = new Set([
+    ...Object.keys(stats),
+    ...Object.keys(timeData),
+    ...Object.keys(activeTimeData)
+  ]);
+  
+  if (allSites.size === 0) {
+    container.innerHTML = `
+      <div class="site-item">
+        <div class="site-info">
+          <div class="site-name">No AI usage today</div>
+        </div>
+      </div>
+    `;
+    return;
+  }
+  
+  const siteArray = Array.from(allSites).map(site => ({
+    domain: site,
+    visits: stats[site] || 0,
+    totalTime: timeData[site] || 0,
+    activeTime: activeTimeData[site] || 0
+  }));
+  
+  // Sort by active time
+  siteArray.sort((a, b) => b.activeTime - a.activeTime);
+  
+  // Show only top 3 sites to keep it minimal
+  const topSites = siteArray.slice(0, 3);
+  
+  container.innerHTML = topSites.map(site => `
+    <div class="site-item">
+      <div class="site-info">
+        <img src="https://www.google.com/s2/favicons?domain=${site.domain}" 
+             alt="${site.domain}" class="site-favicon">
+        <span class="site-name">${formatDomain(site.domain)}</span>
+      </div>
+      <div class="site-stats">
+        <div class="site-time">${formatTime(site.activeTime)}</div>
+        <div class="site-visits">${site.visits} visits</div>
+      </div>
+    </div>
+  `).join('');
+}
+
+function formatTime(milliseconds) {
+  if (milliseconds < 1000) {
+    return '0s';
+  }
+  
+  if (milliseconds < 60000) {
+    return `${Math.round(milliseconds / 1000)}s`;
+  }
+  
+  const minutes = Math.round(milliseconds / 60000);
+  if (minutes < 60) {
+    return `${minutes}m`;
+  }
+  
+  const hours = Math.floor(minutes / 60);
+  const remainingMinutes = minutes % 60;
+  return remainingMinutes > 0 ? `${hours}h ${remainingMinutes}m` : `${hours}h`;
+}
+
+function formatDomain(domain) {
+  const cleanNames = {
+    'chat.openai.com': 'ChatGPT',
+    'claude.ai': 'Claude',
+    'gemini.google.com': 'Gemini',
+    'www.deepseek.com': 'DeepSeek',
+    'cursor.sh': 'Cursor',
+    'copilot.github.com': 'Copilot'
+  };
+  
+  return cleanNames[domain] || domain.replace('www.', '');
+}
+
+async function resetTodayStats() {
+  try {
+    const today = new Date().toISOString().split('T')[0];
+    const data = await chrome.storage.local.get(['dailyStats', 'timeTracking', 'activeTimeTracking']);
+    
+    // Clear today's stats
+    if (data.dailyStats?.[today]) {
+      delete data.dailyStats[today];
+    }
+    if (data.timeTracking?.[today]) {
+      delete data.timeTracking[today];
+    }
+    if (data.activeTimeTracking?.[today]) {
+      delete data.activeTimeTracking[today];
+    }
+    
+    await chrome.storage.local.set({
+      dailyStats: data.dailyStats || {},
+      timeTracking: data.timeTracking || {},
+      activeTimeTracking: data.activeTimeTracking || {},
+      totalScore: 100
+    });
+    
+    // Reset realtime data
+    realtimeData = {
+      totalActiveTime: 0,
+      totalTime: 0,
+      sessions: []
+    };
+    
+    // Reload dashboard
+    await loadDashboard();
+    updateRealtimeDisplay();
+    
+    // Visual feedback
+    const resetBtn = document.getElementById('resetBtn');
+    const originalText = resetBtn.textContent;
+    resetBtn.textContent = 'Reset ✓';
+    resetBtn.style.background = 'rgba(16, 185, 129, 0.2)';
+    resetBtn.style.color = '#10b981';
+    
+    setTimeout(() => {
+      resetBtn.textContent = originalText;
+      resetBtn.style.background = 'rgba(239, 68, 68, 0.1)';
+      resetBtn.style.color = '#ef4444';
+    }, 1500);
+    
+  } catch (error) {
+    console.error('Error resetting stats:', error);
+  }
+}
+
+// Clean up interval when popup closes
+window.addEventListener('beforeunload', () => {
+  if (updateInterval) {
+    clearInterval(updateInterval);
+  }
 });

@@ -19,5 +19,22 @@
     "16": "icons/16x16.png",
     "48": "icons/48x48.png",
     "128": "icons/128x128.png"
-  }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://chat.openai.com/*",
+        "*://claude.ai/*",
+        "*://gemini.google.com/*",
+        "*://www.deepseek.com/*",
+        "*://cursor.sh/*",
+        "*://copilot.github.com/*",
+        "*://github.com/features/copilot/*",
+        "*://openai.com/*",
+        "*://anthropic.com/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_start"
+    }
+  ]
 }

@@ -12,8 +12,7 @@ const AI_DOMAINS = [
 
 // Track time spent on sites with activity detection
 let activeTabData = {};
-let activityTimers = {};
-const IDLE_THRESHOLD = 120000; // 2 minutes of inactivity = idle
+let realtimeInterval;
 
 // Initialize storage
 chrome.runtime.onInstalled.addListener(() => {
@@ -21,75 +20,71 @@ chrome.runtime.onInstalled.addListener(() => {
   chrome.storage.local.set({ 
     dailyStats: {},
     timeTracking: {},
-    activeTimeTracking: {}, // NEW: Track only active time
+    activeTimeTracking: {},
     totalScore: 100,
     lastActive: today,
     userStats: {
       totalVisits: 0,
       totalTimeSpent: 0,
-      activeTimeSpent: 0, // NEW: Only active usage time
+      activeTimeSpent: 0,
       streak: 0,
       rank: 'Beginner'
     }
   });
+  startRealtimeUpdates();
 });
+
+// Start real-time updates - runs continuously
+function startRealtimeUpdates() {
+  if (realtimeInterval) clearInterval(realtimeInterval);
+  
+  realtimeInterval = setInterval(() => {
+    updateActiveTimers();
+    broadcastTimeUpdate();
+    saveCurrentProgress(); // Save progress every second
+  }, 1000);
+}
 
 // Enhanced tab tracking
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-  try {
-    if (changeInfo.status === 'complete' && tab.url) {
-      const url = new URL(tab.url);
-      const domain = url.hostname;
-      
-      if (isAIDomain(domain)) {
-        trackAIVisit(domain, tabId);
-        // Inject activity detection script
-        injectActivityDetection(tabId);
-      }
+  if (changeInfo.status === 'complete' && tab.url) {
+    const domain = getDomainFromUrl(tab.url);
+    if (isAIDomain(domain)) {
+      trackAIVisit(domain, tabId);
+    } else {
+      endSession(tabId);
     }
-  } catch (error) {
-    console.error('Cribble tracking error:', error);
   }
 });
 
 // Track when user switches tabs
 chrome.tabs.onActivated.addListener((activeInfo) => {
-  try {
-    // Stop tracking previous tabs
-    Object.keys(activeTabData).forEach(tabId => {
-      if (parseInt(tabId) !== activeInfo.tabId) {
-        pauseTimeTracking(parseInt(tabId));
+  chrome.tabs.get(activeInfo.tabId, (tab) => {
+    if (tab && tab.url) {
+      const domain = getDomainFromUrl(tab.url);
+      if (isAIDomain(domain)) {
+        resumeTimeTracking(activeInfo.tabId, domain);
+      } else {
+        pauseTimeTracking(activeInfo.tabId);
       }
-    });
-    
-    // Start tracking new tab if it's AI domain
-    chrome.tabs.get(activeInfo.tabId, (tab) => {
-      if (tab.url) {
-        const url = new URL(tab.url);
-        if (isAIDomain(url.hostname)) {
-          resumeTimeTracking(activeInfo.tabId, url.hostname);
-        }
-      }
-    });
-  } catch (error) {
-    console.error('Tab switching error:', error);
-  }
+    }
+  });
 });
 
 // Listen for window focus changes
 chrome.windows.onFocusChanged.addListener((windowId) => {
   if (windowId === chrome.windows.WINDOW_ID_NONE) {
-    // Browser lost focus - pause all tracking
     Object.keys(activeTabData).forEach(tabId => {
       pauseTimeTracking(parseInt(tabId));
     });
   } else {
-    // Browser gained focus - resume active tab tracking
     chrome.tabs.query({active: true, windowId: windowId}, (tabs) => {
       if (tabs[0] && tabs[0].url) {
-        const url = new URL(tabs[0].url);
-        if (isAIDomain(url.hostname)) {
-          resumeTimeTracking(tabs[0].id, url.hostname);
+        const domain = getDomainFromUrl(tabs[0].url);
+        if (isAIDomain(domain)) {
+          resumeTimeTracking(tabs[0].id, domain);
+        } else {
+          pauseTimeTracking(tabs[0].id);
         }
       }
     });
@@ -102,8 +97,123 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     handleUserActivity(sender.tab.id);
   } else if (message.type === 'USER_IDLE' && sender.tab) {
     handleUserIdle(sender.tab.id);
+  } else if (message.type === 'GET_REALTIME_DATA') {
+    sendResponse(getCurrentSessionData());
   }
 });
+
+function getCurrentSessionData() {
+  const now = Date.now();
+  let totalActiveTime = 0;
+  let totalTime = 0;
+  let currentSessions = [];
+
+  // Get stored data for today first
+  const today = new Date().toISOString().split('T')[0];
+  
+  chrome.storage.local.get(['activeTimeTracking', 'timeTracking'], (data) => {
+    const storedActiveTime = data.activeTimeTracking?.[today] || {};
+    const storedTotalTime = data.timeTracking?.[today] || {};
+    
+    // Add stored times
+    Object.values(storedActiveTime).forEach(time => totalActiveTime += time);
+    Object.values(storedTotalTime).forEach(time => totalTime += time);
+  });
+
+  // Add current live session times
+  Object.entries(activeTabData).forEach(([tabId, session]) => {
+    const sessionTotalTime = now - session.startTime;
+    let sessionActiveTime = session.activeTime;
+    
+    if (session.isCurrentlyActive) {
+      sessionActiveTime += now - session.lastActiveStart;
+    }
+    
+    totalTime += sessionTotalTime;
+    totalActiveTime += sessionActiveTime;
+    
+    currentSessions.push({
+      domain: session.domain,
+      activeTime: sessionActiveTime,
+      totalTime: sessionTotalTime,
+      isActive: session.isCurrentlyActive
+    });
+  });
+
+  return {
+    totalActiveTime,
+    totalTime,
+    sessions: currentSessions,
+    timestamp: now
+  };
+}
+
+function updateActiveTimers() {
+  const now = Date.now();
+  
+  Object.keys(activeTabData).forEach(tabId => {
+    const session = activeTabData[tabId];
+    if (session.isCurrentlyActive) {
+      session.lastUpdateTime = now;
+    }
+  });
+}
+
+function broadcastTimeUpdate() {
+  // Send update to any listening popups
+  try {
+    chrome.runtime.sendMessage({
+      type: 'REALTIME_UPDATE',
+      data: getCurrentSessionData()
+    });
+  } catch (error) {
+    // Popup not open, ignore error
+  }
+}
+
+// Save current progress to storage every second
+async function saveCurrentProgress() {
+  if (Object.keys(activeTabData).length === 0) return;
+  
+  const today = new Date().toISOString().split('T')[0];
+  const now = Date.now();
+  
+  try {
+    const data = await chrome.storage.local.get(['activeTimeTracking', 'timeTracking']);
+    const activeTimeTracking = data.activeTimeTracking || {};
+    const timeTracking = data.timeTracking || {};
+    
+    if (!activeTimeTracking[today]) activeTimeTracking[today] = {};
+    if (!timeTracking[today]) timeTracking[today] = {};
+    
+    Object.entries(activeTabData).forEach(([tabId, session]) => {
+      const domain = session.domain;
+      
+      // Calculate current session times
+      const sessionTotalTime = now - session.startTime;
+      let sessionActiveTime = session.activeTime;
+      
+      if (session.isCurrentlyActive) {
+        sessionActiveTime += now - session.lastActiveStart;
+      }
+      
+      // Add to stored times (don't overwrite, add to existing)
+      timeTracking[today][domain] = (timeTracking[today][domain] || 0) + sessionTotalTime;
+      activeTimeTracking[today][domain] = (activeTimeTracking[today][domain] || 0) + sessionActiveTime;
+      
+      // Reset session counters to avoid double counting
+      session.startTime = now;
+      session.activeTime = 0;
+      if (session.isCurrentlyActive) {
+        session.lastActiveStart = now;
+      }
+    });
+    
+    await chrome.storage.local.set({ activeTimeTracking, timeTracking });
+  } catch (error) {
+    console.error('Error saving progress:', error);
+  }
+}
 
 function isAIDomain(domain) {
   return AI_DOMAINS.some(aiDomain => 
@@ -113,43 +223,12 @@ function isAIDomain(domain) {
   );
 }
 
-function injectActivityDetection(tabId) {
-  // Inject content script for activity detection
-  chrome.scripting.executeScript({
-    target: { tabId: tabId },
-    func: setupActivityDetection
-  });
-}
-
-// This function gets injected into the page
-function setupActivityDetection() {
-  let idleTimer;
-  let isActive = true;
-  
-  // Activity event listeners
-  const activityEvents = ['mousedown', 'mousemove', 'keypress', 'scroll', 'click', 'touchstart'];
-  
-  function resetIdleTimer() {
-    clearTimeout(idleTimer);
-    
-    if (!isActive) {
-      isActive = true;
-      chrome.runtime.sendMessage({ type: 'USER_ACTIVITY' });
-    }
-    
-    idleTimer = setTimeout(() => {
-      isActive = false;
-      chrome.runtime.sendMessage({ type: 'USER_IDLE' });
-    }, 120000); // 2 minutes
+function getDomainFromUrl(url) {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return '';
   }
-  
-  // Set up activity listeners
-  activityEvents.forEach(event => {
-    document.addEventListener(event, resetIdleTimer, true);
-  });
-  
-  // Initialize
-  resetIdleTimer();
 }
 
 function trackAIVisit(domain, tabId) {
@@ -159,43 +238,24 @@ function trackAIVisit(domain, tabId) {
     const dailyStats = data.dailyStats || {};
     const userStats = data.userStats || {};
     
-    // Update daily stats
     if (!dailyStats[today]) dailyStats[today] = {};
     dailyStats[today][domain] = (dailyStats[today][domain] || 0) + 1;
     
-    // Update total stats
     userStats.totalVisits = (userStats.totalVisits || 0) + 1;
     
-    // Calculate new score based on ACTIVE time, not total time
-    chrome.storage.local.get(['activeTimeTracking'], (timeData) => {
-      const activeTime = timeData.activeTimeTracking || {};
-      const todayActiveTime = activeTime[today] ? Object.values(activeTime[today]).reduce((sum, time) => sum + time, 0) : 0;
-      const todayVisits = Object.values(dailyStats[today]).reduce((sum, count) => sum + count, 0);
-      
-      // New scoring algorithm: Time weighted more heavily than visits
-      const timeScore = Math.min(50, (todayActiveTime / 60000) * 2); // 1 minute = 2 points, max 50
-      const visitScore = Math.min(30, todayVisits * 3); // 1 visit = 3 points, max 30
-      const totalPenalty = timeScore + visitScore;
-      const score = Math.max(0, 100 - totalPenalty);
-      
-      userStats.rank = calculateRank(todayActiveTime, todayVisits);
-      
-      chrome.storage.local.set({ 
-        dailyStats, 
-        userStats,
-        totalScore: score 
-      });
-    });
+    chrome.storage.local.set({ dailyStats, userStats });
     
-    // Start time tracking
     startTimeTracking(tabId, domain);
   });
 }
 
 function startTimeTracking(tabId, domain) {
+  const now = Date.now();
   activeTabData[tabId] = {
     domain: domain,
-    startTime: Date.now(),
+    startTime: now,
+    lastUpdateTime: now,
+    lastActiveStart: now,
     totalTime: 0,
     activeTime: 0,
     isCurrentlyActive: true
@@ -208,71 +268,66 @@ function pauseTimeTracking(tabId) {
     const session = activeTabData[tabId];
     
     if (session.isCurrentlyActive) {
-      const sessionTime = now - session.startTime;
-      session.activeTime += sessionTime;
+      session.activeTime += now - session.lastActiveStart;
     }
     
-    session.totalTime += now - session.startTime;
-    session.startTime = now; // Reset for potential resume
     session.isCurrentlyActive = false;
+    session.lastUpdateTime = now;
   }
 }
 
 function resumeTimeTracking(tabId, domain) {
+  const now = Date.now();
   if (activeTabData[tabId]) {
-    activeTabData[tabId].startTime = Date.now();
+    activeTabData[tabId].lastUpdateTime = now;
+    activeTabData[tabId].lastActiveStart = now;
     activeTabData[tabId].isCurrentlyActive = true;
   } else {
     startTimeTracking(tabId, domain);
   }
 }
 
+function endSession(tabId) {
+  if (activeTabData[tabId]) {
+    saveSessionToStorage(tabId).then(() => {
+      delete activeTabData[tabId];
+    });
+  }
+}
+
+async function saveSessionToStorage(tabId) {
+  const session = activeTabData[tabId];
+  if (!session) return;
+  const today = new Date().toISOString().split('T')[0];
+  const now = Date.now();
+  const sessionTotalTime = now - session.startTime;
+  let sessionActiveTime = session.activeTime;
+  if (session.isCurrentlyActive) {
+    sessionActiveTime += now - session.lastActiveStart;
+  }
+  const data = await chrome.storage.local.get(['activeTimeTracking', 'timeTracking']);
+  const activeTimeTracking = data.activeTimeTracking || {};
+  const timeTracking = data.timeTracking || {};
+  if (!activeTimeTracking[today]) activeTimeTracking[today] = {};
+  if (!timeTracking[today]) timeTracking[today] = {};
+  activeTimeTracking[today][session.domain] = (activeTimeTracking[today][session.domain] || 0) + sessionActiveTime;
+  timeTracking[today][session.domain] = (timeTracking[today][session.domain] || 0) + sessionTotalTime;
+  await chrome.storage.local.set({ activeTimeTracking, timeTracking });
+}
+
 function handleUserActivity(tabId) {
   if (activeTabData[tabId] && !activeTabData[tabId].isCurrentlyActive) {
+    const now = Date.now();
     activeTabData[tabId].isCurrentlyActive = true;
-    activeTabData[tabId].startTime = Date.now();
+    activeTabData[tabId].lastActiveStart = now;
   }
 }
 
 function handleUserIdle(tabId) {
   if (activeTabData[tabId] && activeTabData[tabId].isCurrentlyActive) {
     const now = Date.now();
-    const activeTime = now - activeTabData[tabId].startTime;
-    activeTabData[tabId].activeTime += activeTime;
+    activeTabData[tabId].activeTime += now - activeTabData[tabId].lastActiveStart;
     activeTabData[tabId].isCurrentlyActive = false;
-  }
-}
-
-function stopTimeTracking(tabId) {
-  if (activeTabData[tabId]) {
-    const session = activeTabData[tabId];
-    const now = Date.now();
-    
-    // Add any remaining active time
-    if (session.isCurrentlyActive) {
-      session.activeTime += now - session.startTime;
-    }
-    
-    // Save both total and active time
-    chrome.storage.local.get(['timeTracking', 'activeTimeTracking', 'userStats'], (data) => {
-      const timeTracking = data.timeTracking || {};
-      const activeTimeTracking = data.activeTimeTracking || {};
-      const userStats = data.userStats || {};
-      const today = new Date().toISOString().split('T')[0];
-      
-      if (!timeTracking[today]) timeTracking[today] = {};
-      if (!activeTimeTracking[today]) activeTimeTracking[today] = {};
-      
-      timeTracking[today][session.domain] = (timeTracking[today][session.domain] || 0) + session.totalTime;
-      activeTimeTracking[today][session.domain] = (activeTimeTracking[today][session.domain] || 0) + session.activeTime;
-      
-      userStats.totalTimeSpent = (userStats.totalTimeSpent || 0) + session.totalTime;
-      userStats.activeTimeSpent = (userStats.activeTimeSpent || 0) + session.activeTime;
-      
-      chrome.storage.local.set({ timeTracking, activeTimeTracking, userStats });
-    });
-    
-    delete activeTabData[tabId];
   }
 }
 
@@ -285,3 +340,6 @@ function calculateRank(activeTimeToday, visitsToday) {
   if (activeMinutes < 240 && visitsToday < 40) return 'AI Dependent';
   return 'AI Addict';
 }
+
+// Start real-time updates when service worker starts
+startRealtimeUpdates();

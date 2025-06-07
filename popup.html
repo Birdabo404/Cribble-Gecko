@@ -1,131 +1,434 @@
-`<!DOCTYPE html>
-<html>
+<!DOCTYPE html>
+<html lang="en">
 <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cribble</title>
   <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
     body {
       width: 320px;
-      padding: 0;
-      margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      background: linear-gradient(135deg, #23283c 0%, #764ba2 100%);
+      height: 480px;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #000000;
       color: white;
+      border: none;
+      outline: none;
+      height: 100%;
+      overflow-y: auto;
     }
+
     .container {
-      padding: 20px;
+      height: 100%;
+      background: rgba(255, 255, 255, 0.05);
+      backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      position: relative;
+      border-radius: 0;
+      overflow-y: auto;
     }
+
     .header {
       text-align: center;
-      margin-bottom: 20px;
+      padding: 20px 0 16px;
     }
+
     .logo {
-      font-size: 24px;
-      font-weight: bold;
-      margin-bottom: 5px;
+      font-size: 32px;
+      font-weight: 700;
+      margin-bottom: 2px;
+      background: linear-gradient(135deg, #ff6b6b, #4ecdc4, #45b7d1, #96ceb4);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-size: 400% 400%;
+      animation: gradientShift 3s ease infinite;
     }
+
+    @keyframes gradientShift {
+      0%, 100% { background-position: 0% 50%; }
+      50% { background-position: 100% 50%; }
+    }
+
     .tagline {
-      font-size: 12px;
+      font-size: 10px;
+      opacity: 0.6;
+      font-weight: 400;
+    }
+
+    .score-section {
+      text-align: center;
+      margin-bottom: 16px;
+    }
+
+    .chart-container {
+      position: relative;
+      width: 260px;
+      height: 80px;
+      margin: 0 auto 8px;
+      background: rgba(255, 255, 255, 0.03);
+      backdrop-filter: blur(15px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 12px;
+      padding: 8px;
+      overflow: hidden;
+    }
+
+    .chart-container::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.1), transparent);
+    }
+
+    .chart-svg {
+      width: 100%;
+      height: 100%;
+    }
+
+    .chart-path {
+      fill: none;
+      stroke: url(#chartGradient);
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      filter: drop-shadow(0 0 4px rgba(255, 107, 107, 0.3));
+    }
+
+    .chart-area {
+      fill: url(#chartAreaGradient);
+      opacity: 0.3;
+    }
+
+    .chart-grid {
+      stroke: rgba(255, 255, 255, 0.06);
+      stroke-width: 0.5;
+    }
+
+    .chart-dot {
+      fill: #ff6b6b;
+      stroke: #fff;
+      stroke-width: 1;
+      filter: drop-shadow(0 0 4px rgba(255, 107, 107, 0.6));
+      animation: pulse-dot 2s infinite;
+    }
+
+    @keyframes pulse-dot {
+      0%, 100% { r: 2; opacity: 1; }
+      50% { r: 3; opacity: 0.7; }
+    }
+
+    .score-text {
+      font-size: 10px;
+      opacity: 0.6;
+      margin-top: 4px;
+    }
+
+    .rank {
+      font-size: 11px;
+      padding: 4px 10px;
+      background: rgba(255, 255, 255, 0.08);
+      border-radius: 20px;
+      display: inline-block;
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      font-weight: 500;
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin: 0 16px 20px;
+    }
+
+    .stat-card {
+      background: rgba(255, 255, 255, 0.06);
+      backdrop-filter: blur(15px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 16px;
+      padding: 12px 8px;
+      text-align: center;
+      transition: all 0.3s ease;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .stat-card::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.1), transparent);
+    }
+
+    .stat-card:hover {
+      background: rgba(255, 255, 255, 0.1);
+      transform: translateY(-1px);
+    }
+
+    .stat-label {
+      font-size: 9px;
+      opacity: 0.5;
+      margin-bottom: 4px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      font-weight: 500;
+    }
+
+    .stat-value {
+      font-size: 16px;
+      font-weight: 600;
+    }
+
+    .stat-value.active {
+      background: linear-gradient(135deg, #4ecdc4, #44a08d);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .stat-value.total {
+      background: linear-gradient(135deg, #ffeaa7, #fdcb6e);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .usage-section {
+      margin: 0 16px 80px; /* Increased bottom margin to prevent overlap */
+      background: rgba(255, 255, 255, 0.04);
+      backdrop-filter: blur(15px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 16px;
+      padding: 14px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .usage-section::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.1), transparent);
+    }
+
+    .section-title {
+      font-size: 11px;
+      font-weight: 600;
+      margin-bottom: 10px;
       opacity: 0.8;
     }
-    .stats-card {
-      background: rgba(255,255,255,0.1);
-      border-radius: 12px;
-      padding: 15px;
-      margin-bottom: 15px;
-      backdrop-filter: blur(10px);
-    }
-    .score-circle {
-      width: 80px;
-      height: 80px;
-      border-radius: 50%;
-      margin: 0 auto 10px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 24px;
-      font-weight: bold;
-      border: 3px solid;
-    }
-    .score-good { border-color: #4CAF50; background: rgba(76,175,80,0.2); }
-    .score-medium { border-color: #FF9800; background: rgba(255,152,0,0.2); }
-    .score-bad { border-color: #F44336; background: rgba(244,67,54,0.2); }
-    .stat-row {
-      display: flex;
-      justify-content: space-between;
-      margin: 8px 0;
-      font-size: 14px;
-    }
-    .rank-badge {
-      background: rgba(255,255,255,0.2);
-      padding: 4px 12px;
-      border-radius: 20px;
-      font-size: 12px;
-      text-align: center;
-      margin: 10px 0;
-    }
-    .btn {
-      background: rgba(255,255,255,0.2);
-      border: none;
-      color: white;
-      padding: 10px 20px;
-      border-radius: 8px;
-      cursor: pointer;
-      width: 100%;
-      margin-top: 10px;
-      font-size: 14px;
-    }
-    .btn:hover {
-      background: rgba(255,255,255,0.3);
-    }
-    .ai-sites {
-      font-size: 12px;
-      margin-top: 10px;
-    }
+
     .site-item {
       display: flex;
+      align-items: center;
       justify-content: space-between;
-      padding: 4px 0;
+      padding: 6px 0;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+    }
+
+    .site-item:last-child {
+      border-bottom: none;
+    }
+
+    .site-info {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .site-favicon {
+      width: 12px;
+      height: 12px;
+      border-radius: 2px;
+      opacity: 0.8;
+    }
+
+    .site-name {
+      font-size: 11px;
+      font-weight: 500;
+      opacity: 0.9;
+    }
+
+    .site-stats {
+      text-align: right;
+    }
+
+    .site-time {
+      font-size: 11px;
+      background: linear-gradient(135deg, #4ecdc4, #44a08d);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      font-weight: 600;
+    }
+
+    .site-visits {
+      font-size: 8px;
+      opacity: 0.4;
+      margin-top: 1px;
+    }
+
+    .footer {
+      position: absolute;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10; /* Ensure it's above other elements */
+      width: 100%;
+      text-align: center;
+    }
+
+    .reset-btn {
+      padding: 8px 16px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 12px;
+      color: rgba(255, 255, 255, 0.6);
+      font-size: 9px;
+      cursor: pointer;
+      transition: all 0.3s ease;
+      backdrop-filter: blur(10px);
+      font-weight: 500;
+      min-width: 80px;
+      white-space: nowrap;
+    }
+
+    .reset-btn:hover {
+      background: rgba(255, 255, 255, 0.08);
+      color: rgba(255, 255, 255, 0.8);
+      transform: translateY(-1px);
+    }
+
+    .live-indicator {
+      display: inline-block;
+      width: 4px;
+      height: 4px;
+      background: #4ecdc4;
+      border-radius: 50%;
+      margin-left: 4px;
+      animation: pulse 2s infinite;
+      box-shadow: 0 0 6px rgba(78, 205, 196, 0.6);
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.8); }
+    }
+
+    .efficiency-bar {
+      width: 100%;
+      height: 6px; /* Increased from 2px to 6px */
+      background: rgba(255, 255, 255, 0.08);
+      border-radius: 3px; /* Adjusted border radius */
+      margin-top: 6px; /* Increased margin */
+      overflow: hidden;
+      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.2); /* Added subtle shadow */
+    }
+
+    .efficiency-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #4ecdc4, #44a08d);
+      transition: width 0.4s ease;
+      box-shadow: 0 0 8px rgba(78, 205, 196, 0.4); /* Enhanced glow */
+      border-radius: 3px;
     }
   </style>
 </head>
 <body>
   <div class="container">
     <div class="header">
-      <div class="logo">🛡️ Cribble</div>
+      <div class="logo">Cribble</div>
       <div class="tagline">Track your AI dependency</div>
     </div>
-    
-    <div class="stats-card">
-      <div id="scoreCircle" class="score-circle">
-        <span id="score">100</span>
+
+    <div class="score-section">
+      <div class="chart-container">
+        <svg class="chart-svg" viewBox="0 0 244 64">
+          <defs>
+            <linearGradient id="chartGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" style="stop-color:#ff6b6b;stop-opacity:1" />
+              <stop offset="50%" style="stop-color:#ff8e8e;stop-opacity:1" />
+              <stop offset="100%" style="stop-color:#ffb3b3;stop-opacity:1" />
+            </linearGradient>
+            <linearGradient id="chartAreaGradient" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" style="stop-color:#ff6b6b;stop-opacity:0.3" />
+              <stop offset="100%" style="stop-color:#ff6b6b;stop-opacity:0.05" />
+            </linearGradient>
+          </defs>
+          
+                      <!-- Grid lines -->
+            <line class="chart-grid" x1="0" y1="16" x2="244" y2="16"></line>
+            <line class="chart-grid" x1="0" y1="32" x2="244" y2="32"></line>
+            <line class="chart-grid" x1="0" y1="48" x2="244" y2="48"></line>
+            
+            <!-- Chart area -->
+            <path class="chart-area" id="chartArea" d="M0,64 L0,48 Q40,45 80,42 T160,35 T240,20 L244,20 L244,64 Z"></path>
+            
+            <!-- Chart line -->
+            <path class="chart-path" id="chartPath" d="M0,48 Q40,45 80,42 T160,35 T240,20"></path>
+            
+            <!-- Active dot -->
+            <circle class="chart-dot" id="chartDot" cx="240" cy="20" r="2"></circle>
+        </svg>
       </div>
-      <div class="rank-badge">
-        <span id="rank">AI Minimalist</span>
+      <div class="rank" id="rank">AI Minimalist</div>
+    </div>
+
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-label">Visits</div>
+        <div class="stat-value" id="todayVisits">4</div>
       </div>
-      
-      <div class="stat-row">
-        <span>Today's AI visits:</span>
-        <span id="todayVisits">0</span>
+      <div class="stat-card">
+        <div class="stat-label">Active Time</div>
+        <div class="stat-value active" id="activeTime">7m<span class="live-indicator"></span></div>
       </div>
-      <div class="stat-row">
-        <span>Time spent today:</span>
-        <span id="timeSpent">0m</span>
+      <div class="stat-card">
+        <div class="stat-label">Total Time</div>
+        <div class="stat-value total" id="totalTime">7m</div>
       </div>
-      <div class="stat-row">
-        <span>Total visits:</span>
-        <span id="totalVisits">0</span>
+      <div class="stat-card">
+        <div class="stat-label">Efficiency</div>
+        <div class="stat-value" id="efficiency">100%</div>
+        <div class="efficiency-bar">
+          <div class="efficiency-fill" id="efficiencyBar" style="width: 100%"></div>
+        </div>
       </div>
     </div>
-    
-    <div class="stats-card">
-      <div style="font-size: 14px; font-weight: bold; margin-bottom: 10px;">Today's AI Usage</div>
-      <div id="aiSites" class="ai-sites">
-        <div class="site-item">No AI visits today! 🎉</div>
+
+    <div class="usage-section">
+      <div class="section-title">Today's AI Usage</div>
+      <div id="siteBreakdown">
+        <div class="site-item">
+          <div class="site-info">
+            <img src="data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMTYiIGhlaWdodD0iMTYiIHZpZXdCb3g9IjAgMCAxNiAxNiIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHBhdGggZD0iTTggMTZDMTIuNDE4MyAxNiAxNiAxMi40MTgzIDE2IDhDMTYgMy41ODE3IDEyLjQxODMgMCA4IDBDMy41ODE3IDAgMCAzLjU4MTcgMCA4QzAgMTIuNDE4MyAzLjU4MTcgMTYgOCAxNloiIGZpbGw9IiNGRjZCNkIiLz4KPHN2ZyB3aWR0aD0iMTYiIGhlaWdodD0iMTYiIHZpZXdCb3g9IjAgMCAxNiAxNiIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHBhdGggZD0iTTggMTZDMTIuNDE4MyAxNiAxNiAxMi40MTgzIDE2IDhDMTYgMy41ODE3IDEyLjQxODMgMCA4IDBDMy41ODE3IDAgMCAzLjU4MTcgMCA4QzAgMTIuNDE4MyAzLjU4MTcgMTYgOCAxNloiIGZpbGw9IiM0RUNEQzQiLz4KPC9zdmc+" 
+                 alt="Claude" class="site-favicon">
+            <span class="site-name">Claude</span>
+          </div>
+          <div class="site-stats">
+            <div class="site-time">7m</div>
+            <div class="site-visits">4 visits</div>
+          </div>
+        </div>
       </div>
     </div>
-    
-    <button id="resetBtn" class="btn">Reset Today's Stats</button>
-    <button id="leaderboardBtn" class="btn">View Leaderboard</button>
+
+    <div class="footer">
+      <button class="reset-btn" id="resetBtn">Reset Today</button>
+    </div>
   </div>
+
   <script src="popup.js"></script>
 </body>
-</html>`
+</html>
