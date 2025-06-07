@@ -3,7 +3,7 @@
   "name": "Cribble AI Tracker",
   "version": "1.0.0",
   "description": "Track your AI dependency score and compete with other developers",
-  "permissions": ["tabs", "storage", "activeTab"],
+  "permissions": ["tabs", "storage", "scripting", "activeTab"],
   "background": {
     "service_worker": "background.js"
   },
