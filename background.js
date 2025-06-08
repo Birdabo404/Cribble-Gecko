@@ -13,6 +13,7 @@ const AI_DOMAINS = [
 // Track time spent on sites with activity detection
 let activeTabData = {};
 let realtimeInterval;
+let CRIBBLE_ENABLED = true;
 
 // Initialize storage
 chrome.runtime.onInstalled.addListener(() => {
@@ -45,8 +46,20 @@ function startRealtimeUpdates() {
   }, 1000);
 }
 
+// Initialize cribbleEnabled
+chrome.storage.local.get(['cribbleEnabled'], (data) => {
+  CRIBBLE_ENABLED = data.cribbleEnabled !== false;
+});
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.cribbleEnabled) {
+    CRIBBLE_ENABLED = changes.cribbleEnabled.newValue !== false;
+  }
+});
+
 // Enhanced tab tracking
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (!CRIBBLE_ENABLED) return;
   if (changeInfo.status === 'complete' && tab.url) {
     const domain = getDomainFromUrl(tab.url);
     if (isAIDomain(domain)) {
@@ -59,6 +72,7 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 
 // Track when user switches tabs
 chrome.tabs.onActivated.addListener((activeInfo) => {
+  if (!CRIBBLE_ENABLED) return;
   chrome.tabs.get(activeInfo.tabId, (tab) => {
     if (tab && tab.url) {
       const domain = getDomainFromUrl(tab.url);
@@ -73,6 +87,7 @@ chrome.tabs.onActivated.addListener((activeInfo) => {
 
 // Listen for window focus changes
 chrome.windows.onFocusChanged.addListener((windowId) => {
+  if (!CRIBBLE_ENABLED) return;
   if (windowId === chrome.windows.WINDOW_ID_NONE) {
     Object.keys(activeTabData).forEach(tabId => {
       pauseTimeTracking(parseInt(tabId));
@@ -93,6 +108,7 @@ chrome.windows.onFocusChanged.addListener((windowId) => {
 
 // Listen for activity messages from content script
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (!CRIBBLE_ENABLED) return;
   if (message.type === 'USER_ACTIVITY' && sender.tab) {
     handleUserActivity(sender.tab.id);
   } else if (message.type === 'USER_IDLE' && sender.tab) {
@@ -218,8 +234,7 @@ async function saveCurrentProgress() {
 function isAIDomain(domain) {
   return AI_DOMAINS.some(aiDomain => 
     domain === aiDomain || 
-    domain.endsWith('.' + aiDomain) ||
-    domain.includes(aiDomain.split('.')[0])
+    domain.endsWith('.' + aiDomain)
   );
 }
 

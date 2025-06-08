@@ -13,18 +13,17 @@
 
     body {
       width: 320px;
-      height: 480px;
+      height: 460px;
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       background: #000000;
       color: white;
       border: none;
       outline: none;
-      height: 100%;
       overflow-y: auto;
     }
 
     .container {
-      height: 100%;
+      height: calc(100% - 32px);
       background: rgba(255, 255, 255, 0.05);
       backdrop-filter: blur(20px);
       border: 1px solid rgba(255, 255, 255, 0.1);
@@ -35,11 +34,11 @@
 
     .header {
       text-align: center;
-      padding: 20px 0 16px;
+      padding: 16px 0 12px;
     }
 
     .logo {
-      font-size: 32px;
+      font-size: 28px;
       font-weight: 700;
       margin-bottom: 2px;
       background: linear-gradient(135deg, #ff6b6b, #4ecdc4, #45b7d1, #96ceb4);
@@ -62,13 +61,13 @@
 
     .score-section {
       text-align: center;
-      margin-bottom: 16px;
+      margin-bottom: 12px;
     }
 
     .chart-container {
       position: relative;
       width: 260px;
-      height: 80px;
+      height: 70px;
       margin: 0 auto 8px;
       background: rgba(255, 255, 255, 0.03);
       backdrop-filter: blur(15px);
@@ -133,7 +132,7 @@
 
     .rank {
       font-size: 11px;
-      padding: 4px 10px;
+      padding: 4px 12px;
       background: rgba(255, 255, 255, 0.08);
       border-radius: 20px;
       display: inline-block;
@@ -145,16 +144,16 @@
     .stats-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 8px;
-      margin: 0 16px 20px;
+      gap: 6px;
+      margin: 0 12px 16px;
     }
 
     .stat-card {
       background: rgba(255, 255, 255, 0.06);
       backdrop-filter: blur(15px);
       border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: 16px;
-      padding: 12px 8px;
+      border-radius: 14px;
+      padding: 10px 8px;
       text-align: center;
       transition: all 0.3s ease;
       position: relative;
@@ -203,12 +202,12 @@
     }
 
     .usage-section {
-      margin: 0 16px 80px; /* Increased bottom margin to prevent overlap */
+      margin: 0 12px 16px;
       background: rgba(255, 255, 255, 0.04);
       backdrop-filter: blur(15px);
       border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: 16px;
-      padding: 14px;
+      border-radius: 14px;
+      padding: 12px;
       position: relative;
       overflow: hidden;
     }
@@ -226,7 +225,7 @@
     .section-title {
       font-size: 11px;
       font-weight: 600;
-      margin-bottom: 10px;
+      margin-bottom: 8px;
       opacity: 0.8;
     }
 
@@ -281,27 +280,26 @@
 
     .footer {
       position: absolute;
-      bottom: 20px;
+      bottom: 8px;
       left: 50%;
       transform: translateX(-50%);
-      z-index: 10; /* Ensure it's above other elements */
+      z-index: 10;
       width: 100%;
       text-align: center;
     }
 
     .reset-btn {
-      padding: 8px 16px;
+      padding: 6px 14px;
       background: rgba(255, 255, 255, 0.04);
       border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: 12px;
+      border-radius: 10px;
       color: rgba(255, 255, 255, 0.6);
       font-size: 9px;
       cursor: pointer;
       transition: all 0.3s ease;
       backdrop-filter: blur(10px);
       font-weight: 500;
-      min-width: 80px;
-      white-space: nowrap;
+      min-width: 70px;
     }
 
     .reset-btn:hover {
@@ -343,10 +341,23 @@
       box-shadow: 0 0 8px rgba(78, 205, 196, 0.4); /* Enhanced glow */
       border-radius: 3px;
     }
+
+    .switch { position: relative; display: inline-block; width: 38px; height: 20px; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #ccc; transition: .4s; border-radius: 20px; }
+    .slider:before { position: absolute; content: ""; height: 14px; width: 14px; left: 3px; bottom: 3px; background-color: white; transition: .4s; border-radius: 50%; }
+    input:checked + .slider { background-color: #10b981; }
+    input:checked + .slider:before { transform: translateX(18px); }
   </style>
 </head>
 <body>
-  <div class="container">
+  <div id="extensionToggleContainer" style="display: flex; align-items: center; justify-content: flex-end; padding: 8px 16px 0 0;">
+    <label class="switch">
+      <input type="checkbox" id="extensionToggle" checked>
+      <span class="slider round"></span>
+    </label>
+  </div>
+  <div class="container" id="mainContainer" style="position:relative;">
     <div class="header">
       <div class="logo">Cribble</div>
       <div class="tagline">Track your AI dependency</div>
@@ -426,6 +437,9 @@
 
     <div class="footer">
       <button class="reset-btn" id="resetBtn">Reset Today</button>
+    </div>
+    <div id="disabledOverlay" style="display:none; position:absolute; top:0; left:0; width:100%; height:100%; background:rgba(30,30,30,0.7); z-index:1000; pointer-events:auto; filter: grayscale(1) blur(1.5px);">
+      <div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:#aaa;font-size:18px;font-weight:600;">Extension is OFF</div>
     </div>
   </div>
 

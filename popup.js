@@ -6,10 +6,20 @@ let realtimeData = {
 
 let updateInterval;
 
+// Track usage history for the chart (in-memory for session)
+let usageHistory = [];
+const CHART_POINTS = 6; // Number of points on the chart (e.g., 6 = every 4 hours)
+const CHART_WIDTH = 240;
+const CHART_HEIGHT = 48;
+
 document.addEventListener('DOMContentLoaded', async () => {
-  await loadDashboard();
-  startRealtimeUpdates();
-  setupEventListeners();
+  const enabled = await getCribbleEnabled();
+  setToggleUI(enabled);
+  document.getElementById('extensionToggle').addEventListener('change', onToggleChange);
+  window.cribbleUpdateInterval = null;
+  if (enabled) {
+    enableCribble();
+  }
 });
 
 function setupEventListeners() {
@@ -68,6 +78,23 @@ function updateRealtimeDisplay() {
       });
     }
 
+    // If no history, start at baseline (middle)
+    const baseline = CHART_HEIGHT / 2;
+    if (usageHistory.length === 0) {
+      usageHistory.push({ time: now, value: 0 });
+    }
+    // Only add a new point if active time increased or enough time has passed
+    const last = usageHistory[usageHistory.length - 1];
+    if (liveActiveTime > last.value || now - last.time > 10 * 60 * 1000) {
+      usageHistory.push({ time: now, value: liveActiveTime });
+      if (usageHistory.length > CHART_POINTS) usageHistory.shift();
+    } else if (liveActiveTime < last.value) {
+      // If active time decreased (reset), add a new point at the new value
+      usageHistory.push({ time: now, value: liveActiveTime });
+      if (usageHistory.length > CHART_POINTS) usageHistory.shift();
+    }
+    updateChartPath();
+
     // Update active time display with live indicator
     const activeTimeElement = document.getElementById('activeTime');
     if (activeTimeElement) {
@@ -99,6 +126,84 @@ function updateRealtimeDisplay() {
       efficiencyBar.style.width = `${efficiency}%`;
     }
   });
+}
+
+function updateChartPath() {
+  const chartPath = document.getElementById('chartPath');
+  const chartArea = document.getElementById('chartArea');
+  const chartDot = document.getElementById('chartDot');
+  if (!chartPath || !chartArea || !chartDot) return;
+  
+  const baseline = CHART_HEIGHT / 2;
+  const maxRise = 16; // Max pixels above baseline
+  const maxX = CHART_WIDTH * 0.6; // Constrain to 60% of chart width
+  
+  // If no history, create a flat line at baseline (middle)
+  if (usageHistory.length === 0) {
+    const flatY = baseline;
+    let d = `M0,${flatY} L${maxX},${flatY}`;
+    chartPath.setAttribute('d', d);
+    // No trail when no history
+    chartArea.setAttribute('d', '');
+    chartDot.setAttribute('cx', 0);
+    chartDot.setAttribute('cy', flatY);
+    return;
+  }
+  
+  const maxValue = Math.max(...usageHistory.map(p => p.value), 1);
+  
+  // Create points for the line - only rise above baseline when there's actual activity
+  const points = usageHistory.map((p, i) => {
+    const x = Math.min((i / (CHART_POINTS - 1)) * maxX, maxX);
+    // If no activity (value = 0), stay at baseline. Otherwise rise above baseline.
+    const y = p.value === 0 ? baseline : baseline - (p.value / maxValue) * maxRise;
+    return { x, y: Math.min(baseline, y) };
+  });
+  
+  // Fill to have enough points
+  while (points.length < CHART_POINTS) {
+    const x = Math.min((points.length / (CHART_POINTS - 1)) * maxX, maxX);
+    points.push({ x, y: baseline });
+  }
+  
+  // Build the line path
+  let d = `M${points[0].x},${points[0].y}`;
+  for (let i = 1; i < points.length; i++) {
+    d += ` L${points[i].x},${points[i].y}`;
+  }
+  chartPath.setAttribute('d', d);
+  
+  // Build the trail - follows the line then drops dramatically to bottom
+  const last = points[points.length - 1];
+  const hasActivity = usageHistory.some(p => p.value > 0);
+  
+  if (hasActivity) {
+    // Create trail: start at bottom-left, go up to follow line, then drop back down
+    let areaD = `M${points[0].x},${CHART_HEIGHT}`; // Start at bottom
+    
+    // Go up to the start of the line
+    areaD += ` L${points[0].x},${points[0].y}`;
+    
+    // Follow the line path exactly
+    for (let i = 1; i < points.length; i++) {
+      areaD += ` L${points[i].x},${points[i].y}`;
+    }
+    
+    // Drop straight down from end of line to bottom
+    areaD += ` L${last.x},${CHART_HEIGHT}`;
+    
+    // Close the path back to start
+    areaD += ` Z`;
+    
+    chartArea.setAttribute('d', areaD);
+  } else {
+    // No trail when just coasting
+    chartArea.setAttribute('d', '');
+  }
+  
+  // Position the dot at the end of the line
+  chartDot.setAttribute('cx', last.x);
+  chartDot.setAttribute('cy', last.y);
 }
 
 async function loadDashboard() {
@@ -310,3 +415,40 @@ window.addEventListener('beforeunload', () => {
     clearInterval(updateInterval);
   }
 });
+
+async function getCribbleEnabled() {
+  return new Promise(resolve => {
+    chrome.storage.local.get(['cribbleEnabled'], (data) => {
+      resolve(data.cribbleEnabled !== false); // default ON
+    });
+  });
+}
+
+function setToggleUI(enabled) {
+  document.getElementById('extensionToggle').checked = enabled;
+  document.getElementById('disabledOverlay').style.display = enabled ? 'none' : 'block';
+  document.getElementById('mainContainer').style.filter = enabled ? '' : 'grayscale(1) blur(1.5px)';
+}
+
+async function onToggleChange(e) {
+  const enabled = e.target.checked;
+  await chrome.storage.local.set({ cribbleEnabled: enabled });
+  const confirmed = await getCribbleEnabled();
+  setToggleUI(confirmed);
+  if (confirmed) {
+    enableCribble();
+  } else {
+    disableCribble();
+  }
+}
+
+function enableCribble() {
+  loadDashboard();
+  startRealtimeUpdates();
+  setupEventListeners();
+}
+
+function disableCribble() {
+  if (window.cribbleUpdateInterval) clearInterval(window.cribbleUpdateInterval);
+  window.cribbleUpdateInterval = null;
+}
