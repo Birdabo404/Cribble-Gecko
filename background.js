@@ -2,13 +2,79 @@ const AI_DOMAINS = [
   "chat.openai.com",
   "claude.ai", 
   "gemini.google.com",
+  "bard.google.com",
   "www.deepseek.com",
+  "deepseek.com",
+  "chat.deepseek.com",
   "cursor.sh",
   "copilot.github.com",
   "github.com/features/copilot",
   "openai.com",
-  "anthropic.com"
+  "anthropic.com",
+  "perplexity.ai",
+  "you.com",
+  "character.ai",
+  "poe.com",
+  "replika.ai",
+  "jasper.ai",
+  "writesonic.com",
+  "copy.ai",
+  "rytr.me",
+  "chatbot.com",
+  "huggingface.co",
+  "cohere.ai",
+  "ai21.com",
+  "together.ai",
+  "mistral.ai",
+  "groq.com",
+  "replicate.com",
+  "runpod.io",
+  "beta.character.ai",
+  "chat.lmsys.org",
+  "chatgpt.com",
+  "phind.com",
+  "codeium.com",
+  "tabnine.com",
+  "github.com/copilot",
+  "labs.openai.com",
+  "playground.openai.com",
+  "beta.openai.com"
 ];
+
+// --- NEW: Telemetry upload config ---
+const CRIBBLE_API_URL = 'https://cribble.dev/api/events/bulk';
+let extensionUserId = null;
+const pendingEvents = [];
+
+// Initialise / load persistent userId
+chrome.storage.local.get(['userId'], (res) => {
+  if (res.userId) {
+    extensionUserId = res.userId;
+  } else {
+    extensionUserId = crypto.randomUUID();
+    chrome.storage.local.set({ userId: extensionUserId });
+  }
+});
+
+// Flush batched events every 30 s
+setInterval(async () => {
+  if (pendingEvents.length === 0) return;
+  try {
+    const events = [...pendingEvents];
+    pendingEvents.length = 0; // clear early to avoid duplicate flush in case of success
+    await fetch(CRIBBLE_API_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ events })
+    });
+  } catch (err) {
+    // Push events back in case of failure (simple retry)
+    pendingEvents.unshift(...events);
+  }
+}, 30000);
+// --- END NEW CODE ---
 
 // Track time spent on sites with activity detection
 let activeTabData = {};
@@ -217,6 +283,17 @@ async function saveCurrentProgress() {
       timeTracking[today][domain] = (timeTracking[today][domain] || 0) + sessionTotalTime;
       activeTimeTracking[today][domain] = (activeTimeTracking[today][domain] || 0) + sessionActiveTime;
       
+      // NEW: queue event for telemetry upload
+      pendingEvents.push({
+        user_id: extensionUserId,
+        timestamp: new Date().toISOString(),
+        domain,
+        active_ms: sessionActiveTime,
+        total_ms: sessionTotalTime,
+        visits: 0, // visit already counted separately
+        version: 'v1'
+      });
+      
       // Reset session counters to avoid double counting
       session.startTime = now;
       session.activeTime = 0;
@@ -257,6 +334,17 @@ function trackAIVisit(domain, tabId) {
     dailyStats[today][domain] = (dailyStats[today][domain] || 0) + 1;
     
     userStats.totalVisits = (userStats.totalVisits || 0) + 1;
+    
+    // NEW: queue visit event (no time data yet)
+    pendingEvents.push({
+      user_id: extensionUserId,
+      timestamp: new Date().toISOString(),
+      domain,
+      active_ms: 0,
+      total_ms: 0,
+      visits: 1,
+      version: 'v1'
+    });
     
     chrome.storage.local.set({ dailyStats, userStats });
     

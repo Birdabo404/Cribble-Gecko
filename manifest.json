@@ -4,6 +4,10 @@
   "version": "1.0.0",
   "description": "Track your AI dependency score and compete with other developers",
   "permissions": ["tabs", "storage", "scripting", "activeTab"],
+  "host_permissions": [
+    "https://cribble.dev/*",
+    "http://localhost:3000/*"
+  ],
   "background": {
     "service_worker": "background.js"
   },

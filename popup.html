@@ -12,79 +12,100 @@
     }
 
     body {
-      width: 320px;
-      height: 460px;
+      width: 340px;
+      height: 500px;
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      background: #000000;
+      background: linear-gradient(135deg, #000000 0%, #1a1a1a 100%);
       color: white;
       border: none;
       outline: none;
-      overflow-y: auto;
-    }
-
-    .container {
-      height: calc(100% - 32px);
-      background: rgba(255, 255, 255, 0.05);
-      backdrop-filter: blur(20px);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      position: relative;
-      border-radius: 0;
-      overflow-y: auto;
-    }
-
-    .header {
-      text-align: center;
-      padding: 16px 0 12px;
-    }
-
-    .logo {
-      font-size: 28px;
-      font-weight: 700;
-      margin-bottom: 2px;
-      background: linear-gradient(135deg, #ff6b6b, #4ecdc4, #45b7d1, #96ceb4);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-      background-size: 400% 400%;
-      animation: gradientShift 3s ease infinite;
-    }
-
-    @keyframes gradientShift {
-      0%, 100% { background-position: 0% 50%; }
-      50% { background-position: 100% 50%; }
-    }
-
-    .tagline {
-      font-size: 10px;
-      opacity: 0.6;
-      font-weight: 400;
-    }
-
-    .score-section {
-      text-align: center;
-      margin-bottom: 12px;
-    }
-
-    .chart-container {
-      position: relative;
-      width: 260px;
-      height: 70px;
-      margin: 0 auto 8px;
-      background: rgba(255, 255, 255, 0.03);
-      backdrop-filter: blur(15px);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: 12px;
-      padding: 8px;
       overflow: hidden;
     }
 
-    .chart-container::before {
+    .container {
+      height: 100%;
+      position: relative;
+    }
+
+    /* Header Card */
+    .header-card {
+      background: rgba(255, 255, 255, 0.08);
+      backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 16px;
+      margin: 12px;
+      padding: 16px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .header-card::before {
       content: '';
       position: absolute;
       top: 0;
       left: 0;
       right: 0;
       height: 1px;
-      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.1), transparent);
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.2), transparent);
+    }
+
+    .site-header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .site-icon {
+      width: 24px;
+      height: 24px;
+      background: linear-gradient(135deg, #ff6b6b, #4ecdc4);
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 12px;
+    }
+
+    .site-info {
+      flex: 1;
+    }
+
+    .site-name {
+      font-size: 16px;
+      font-weight: 600;
+      margin-bottom: 2px;
+      background: linear-gradient(135deg, #ff6b6b, #4ecdc4, #45b7d1);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .site-subtitle {
+      font-size: 12px;
+      opacity: 0.6;
+    }
+
+    .activity-score {
+      font-size: 28px;
+      font-weight: 700;
+      background: linear-gradient(135deg, #4ecdc4, #44a08d);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    /* Chart Section */
+    .chart-section {
+      margin-bottom: 12px;
+    }
+
+    .chart-container {
+      width: 100%;
+      height: 50px;
+      background: rgba(255, 255, 255, 0.04);
+      border-radius: 12px;
+      padding: 6px;
+      margin-bottom: 8px;
     }
 
     .chart-svg {
@@ -98,7 +119,6 @@
       stroke-width: 2;
       stroke-linecap: round;
       stroke-linejoin: round;
-      filter: drop-shadow(0 0 4px rgba(255, 107, 107, 0.3));
     }
 
     .chart-area {
@@ -106,16 +126,10 @@
       opacity: 0.3;
     }
 
-    .chart-grid {
-      stroke: rgba(255, 255, 255, 0.06);
-      stroke-width: 0.5;
-    }
-
     .chart-dot {
-      fill: #ff6b6b;
+      fill: #4ecdc4;
       stroke: #fff;
       stroke-width: 1;
-      filter: drop-shadow(0 0 4px rgba(255, 107, 107, 0.6));
       animation: pulse-dot 2s infinite;
     }
 
@@ -124,64 +138,230 @@
       50% { r: 3; opacity: 0.7; }
     }
 
-    .score-text {
-      font-size: 10px;
-      opacity: 0.6;
-      margin-top: 4px;
+    .rank-section {
+      text-align: center;
+      margin-top: 6px;
     }
 
-    .rank {
-      font-size: 11px;
-      padding: 4px 12px;
-      background: rgba(255, 255, 255, 0.08);
+    .rank-label {
+      font-size: 9px;
+      opacity: 0.5;
+      margin-bottom: 3px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      font-weight: 600;
+    }
+
+    .rank-badge {
+      font-size: 12px;
+      padding: 6px 14px;
+      background: rgba(255, 255, 255, 0.12);
       border-radius: 20px;
       display: inline-block;
       backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      font-weight: 600;
+      background: linear-gradient(135deg, #4ecdc4, #44a08d);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      border: 1px solid rgba(78, 205, 196, 0.3);
+    }
+
+    /* Toggle Card Enhanced */
+    .toggle-card {
+      background: rgba(255, 255, 255, 0.08);
+      backdrop-filter: blur(20px);
       border: 1px solid rgba(255, 255, 255, 0.1);
-      font-weight: 500;
-    }
-
-    .stats-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 6px;
-      margin: 0 12px 16px;
-    }
-
-    .stat-card {
-      background: rgba(255, 255, 255, 0.06);
-      backdrop-filter: blur(15px);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: 14px;
-      padding: 10px 8px;
-      text-align: center;
-      transition: all 0.3s ease;
+      border-radius: 16px;
+      margin: 0 12px 12px;
+      padding: 16px;
       position: relative;
       overflow: hidden;
     }
 
-    .stat-card::before {
+    .toggle-card::before {
       content: '';
       position: absolute;
       top: 0;
       left: 0;
       right: 0;
       height: 1px;
-      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.1), transparent);
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.2), transparent);
     }
 
-    .stat-card:hover {
-      background: rgba(255, 255, 255, 0.1);
+    .toggle-section {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+
+    .toggle-info h3 {
+      font-size: 14px;
+      font-weight: 600;
+      margin-bottom: 3px;
+    }
+
+    .toggle-info p {
+      font-size: 11px;
+      opacity: 0.6;
+    }
+
+    .card-actions {
+      display: flex;
+      justify-content: center;
+      margin-top: 6px;
+    }
+
+    .reset-btn {
+      padding: 6px 14px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 8px;
+      color: rgba(255, 255, 255, 0.7);
+      font-size: 10px;
+      cursor: pointer;
+      transition: all 0.3s ease;
+      backdrop-filter: blur(10px);
+      font-weight: 500;
+    }
+
+    .reset-btn:hover {
+      background: rgba(255, 255, 255, 0.12);
+      color: rgba(255, 255, 255, 0.9);
       transform: translateY(-1px);
     }
 
+    /* Switch Styling */
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 44px;
+      height: 24px;
+      z-index: 10;
+    }
+
+    .switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .slider {
+      position: absolute;
+      cursor: pointer;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background-color: rgba(255, 255, 255, 0.2);
+      transition: .3s;
+      border-radius: 24px;
+    }
+
+    .slider:before {
+      position: absolute;
+      content: "";
+      height: 18px;
+      width: 18px;
+      left: 3px;
+      bottom: 3px;
+      background-color: white;
+      transition: .3s;
+      border-radius: 50%;
+      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+    }
+
+    input:checked + .slider {
+      background: linear-gradient(135deg, #10b981, #059669);
+    }
+
+    input:checked + .slider:before {
+      transform: translateX(20px);
+    }
+
+    /* Disabled Overlay - Fix z-index issue */
+    .disabled-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(0, 0, 0, 0.8);
+      z-index: 5;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .disabled-text {
+      color: #aaa;
+      font-size: 16px;
+      font-weight: 600;
+    }
+
+    .disabled-subtitle {
+      color: #666;
+      font-size: 12px;
+      opacity: 0.8;
+    }
+
+    .live-indicator {
+      display: inline-block;
+      width: 4px;
+      height: 4px;
+      background: #4ecdc4;
+      border-radius: 50%;
+      margin-left: 4px;
+      animation: pulse 2s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.8); }
+    }
+
+    /* Stats Section */
+    .stats-section {
+      background: rgba(255, 255, 255, 0.08);
+      backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 16px;
+      margin: 0 12px 12px;
+      padding: 16px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .stats-section::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.2), transparent);
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .stat-item {
+      text-align: center;
+    }
+
     .stat-label {
-      font-size: 9px;
-      opacity: 0.5;
-      margin-bottom: 4px;
+      font-size: 10px;
+      opacity: 0.6;
+      margin-bottom: 3px;
       text-transform: uppercase;
       letter-spacing: 0.5px;
-      font-weight: 500;
     }
 
     .stat-value {
@@ -201,32 +381,39 @@
       -webkit-text-fill-color: transparent;
     }
 
-    .usage-section {
-      margin: 0 12px 16px;
-      background: rgba(255, 255, 255, 0.04);
-      backdrop-filter: blur(15px);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: 14px;
-      padding: 12px;
+    .stat-value.efficiency {
+      background: linear-gradient(135deg, #ff6b6b, #ee5a52);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    /* Usage Details */
+    .usage-details {
+      background: rgba(255, 255, 255, 0.08);
+      backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 16px;
+      margin: 0 12px;
+      padding: 16px;
       position: relative;
       overflow: hidden;
     }
 
-    .usage-section::before {
+    .usage-details::before {
       content: '';
       position: absolute;
       top: 0;
       left: 0;
       right: 0;
       height: 1px;
-      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.1), transparent);
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.2), transparent);
     }
 
     .section-title {
-      font-size: 11px;
+      font-size: 12px;
       font-weight: 600;
-      margin-bottom: 8px;
-      opacity: 0.8;
+      margin-bottom: 10px;
+      opacity: 0.9;
     }
 
     .site-item {
@@ -234,212 +421,143 @@
       align-items: center;
       justify-content: space-between;
       padding: 6px 0;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.03);
     }
 
-    .site-item:last-child {
-      border-bottom: none;
-    }
-
-    .site-info {
+    .site-left {
       display: flex;
       align-items: center;
       gap: 8px;
     }
 
     .site-favicon {
-      width: 12px;
-      height: 12px;
-      border-radius: 2px;
-      opacity: 0.8;
+      width: 14px;
+      height: 14px;
+      border-radius: 3px;
+      background: linear-gradient(135deg, #4ecdc4, #44a08d);
     }
 
     .site-name {
       font-size: 11px;
       font-weight: 500;
-      opacity: 0.9;
     }
 
-    .site-stats {
+    .site-right {
       text-align: right;
     }
 
     .site-time {
       font-size: 11px;
+      font-weight: 600;
       background: linear-gradient(135deg, #4ecdc4, #44a08d);
       -webkit-background-clip: text;
       -webkit-text-fill-color: transparent;
-      font-weight: 600;
     }
 
     .site-visits {
-      font-size: 8px;
-      opacity: 0.4;
-      margin-top: 1px;
-    }
-
-    .footer {
-      position: absolute;
-      bottom: 8px;
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 10;
-      width: 100%;
-      text-align: center;
-    }
-
-    .reset-btn {
-      padding: 6px 14px;
-      background: rgba(255, 255, 255, 0.04);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: 10px;
-      color: rgba(255, 255, 255, 0.6);
       font-size: 9px;
-      cursor: pointer;
-      transition: all 0.3s ease;
-      backdrop-filter: blur(10px);
-      font-weight: 500;
-      min-width: 70px;
+      opacity: 0.5;
     }
-
-    .reset-btn:hover {
-      background: rgba(255, 255, 255, 0.08);
-      color: rgba(255, 255, 255, 0.8);
-      transform: translateY(-1px);
-    }
-
-    .live-indicator {
-      display: inline-block;
-      width: 4px;
-      height: 4px;
-      background: #4ecdc4;
-      border-radius: 50%;
-      margin-left: 4px;
-      animation: pulse 2s infinite;
-      box-shadow: 0 0 6px rgba(78, 205, 196, 0.6);
-    }
-
-    @keyframes pulse {
-      0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.4; transform: scale(0.8); }
-    }
-
-    .efficiency-bar {
-      width: 100%;
-      height: 6px; /* Increased from 2px to 6px */
-      background: rgba(255, 255, 255, 0.08);
-      border-radius: 3px; /* Adjusted border radius */
-      margin-top: 6px; /* Increased margin */
-      overflow: hidden;
-      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.2); /* Added subtle shadow */
-    }
-
-    .efficiency-fill {
-      height: 100%;
-      background: linear-gradient(90deg, #4ecdc4, #44a08d);
-      transition: width 0.4s ease;
-      box-shadow: 0 0 8px rgba(78, 205, 196, 0.4); /* Enhanced glow */
-      border-radius: 3px;
-    }
-
-    .switch { position: relative; display: inline-block; width: 38px; height: 20px; }
-    .switch input { opacity: 0; width: 0; height: 0; }
-    .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #ccc; transition: .4s; border-radius: 20px; }
-    .slider:before { position: absolute; content: ""; height: 14px; width: 14px; left: 3px; bottom: 3px; background-color: white; transition: .4s; border-radius: 50%; }
-    input:checked + .slider { background-color: #10b981; }
-    input:checked + .slider:before { transform: translateX(18px); }
   </style>
 </head>
 <body>
-  <div id="extensionToggleContainer" style="display: flex; align-items: center; justify-content: flex-end; padding: 8px 16px 0 0;">
-    <label class="switch">
-      <input type="checkbox" id="extensionToggle" checked>
-      <span class="slider round"></span>
-    </label>
-  </div>
-  <div class="container" id="mainContainer" style="position:relative;">
-    <div class="header">
-      <div class="logo">Cribble</div>
-      <div class="tagline">Track your AI dependency</div>
+  <div class="container">
+    <!-- Header Card -->
+    <div class="header-card">
+      <div class="site-header">
+        <div class="site-icon">C</div>
+        <div class="site-info">
+          <div class="site-name">cribble.dev</div>
+          <div class="site-subtitle">Track your AI dependency</div>
+        </div>
+        <div class="activity-score" id="activityScore">0</div>
     </div>
 
-    <div class="score-section">
+      <div class="chart-section">
       <div class="chart-container">
-        <svg class="chart-svg" viewBox="0 0 244 64">
+          <svg class="chart-svg" viewBox="0 0 244 38">
           <defs>
             <linearGradient id="chartGradient" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" style="stop-color:#ff6b6b;stop-opacity:1" />
-              <stop offset="50%" style="stop-color:#ff8e8e;stop-opacity:1" />
-              <stop offset="100%" style="stop-color:#ffb3b3;stop-opacity:1" />
+                <stop offset="0%" style="stop-color:#4ecdc4;stop-opacity:1" />
+                <stop offset="100%" style="stop-color:#44a08d;stop-opacity:1" />
             </linearGradient>
             <linearGradient id="chartAreaGradient" x1="0%" y1="0%" x2="0%" y2="100%">
-              <stop offset="0%" style="stop-color:#ff6b6b;stop-opacity:0.3" />
-              <stop offset="100%" style="stop-color:#ff6b6b;stop-opacity:0.05" />
+                <stop offset="0%" style="stop-color:#4ecdc4;stop-opacity:0.3" />
+                <stop offset="100%" style="stop-color:#4ecdc4;stop-opacity:0.05" />
             </linearGradient>
           </defs>
           
-                      <!-- Grid lines -->
-            <line class="chart-grid" x1="0" y1="16" x2="244" y2="16"></line>
-            <line class="chart-grid" x1="0" y1="32" x2="244" y2="32"></line>
-            <line class="chart-grid" x1="0" y1="48" x2="244" y2="48"></line>
-            
-            <!-- Chart area -->
-            <path class="chart-area" id="chartArea" d="M0,64 L0,48 Q40,45 80,42 T160,35 T240,20 L244,20 L244,64 Z"></path>
-            
-            <!-- Chart line -->
-            <path class="chart-path" id="chartPath" d="M0,48 Q40,45 80,42 T160,35 T240,20"></path>
-            
-            <!-- Active dot -->
-            <circle class="chart-dot" id="chartDot" cx="240" cy="20" r="2"></circle>
+            <path class="chart-area" id="chartArea" d=""></path>
+            <path class="chart-path" id="chartPath" d="M0,19 L244,19"></path>
+            <circle class="chart-dot" id="chartDot" cx="0" cy="19" r="2"></circle>
         </svg>
-      </div>
-      <div class="rank" id="rank">AI Minimalist</div>
-    </div>
-
-    <div class="stats-grid">
-      <div class="stat-card">
-        <div class="stat-label">Visits</div>
-        <div class="stat-value" id="todayVisits">4</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">Active Time</div>
-        <div class="stat-value active" id="activeTime">7m<span class="live-indicator"></span></div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">Total Time</div>
-        <div class="stat-value total" id="totalTime">7m</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">Efficiency</div>
-        <div class="stat-value" id="efficiency">100%</div>
-        <div class="efficiency-bar">
-          <div class="efficiency-fill" id="efficiencyBar" style="width: 100%"></div>
+        </div>
+        <div class="rank-section">
+          <div class="rank-label">STATUS</div>
+          <span class="rank-badge" id="rank">AI Minimalist</span>
         </div>
       </div>
     </div>
 
-    <div class="usage-section">
+    <!-- Toggle Card -->
+    <div class="toggle-card">
+      <div class="toggle-section">
+        <div class="toggle-info">
+          <h3 id="toggleStatus">AI Tracking is ON</h3>
+          <p>Monitor your AI usage across all sites</p>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="extensionToggle" checked>
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div class="card-actions">
+        <button class="reset-btn" id="resetBtn">Reset Today</button>
+      </div>
+    </div>
+
+    <!-- Stats Section -->
+    <div class="stats-section">
+      <div class="stats-grid">
+        <div class="stat-item">
+          <div class="stat-label">Visits</div>
+          <div class="stat-value" id="todayVisits">0</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-label">Active Time</div>
+          <div class="stat-value active" id="activeTime">0s<span class="live-indicator"></span></div>
+        </div>
+        <div class="stat-item">
+        <div class="stat-label">Total Time</div>
+          <div class="stat-value total" id="totalTime">0s</div>
+      </div>
+        <div class="stat-item">
+        <div class="stat-label">Efficiency</div>
+          <div class="stat-value efficiency" id="efficiency">0%</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Usage Details -->
+    <div class="usage-details">
       <div class="section-title">Today's AI Usage</div>
       <div id="siteBreakdown">
         <div class="site-item">
-          <div class="site-info">
-            <img src="data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMTYiIGhlaWdodD0iMTYiIHZpZXdCb3g9IjAgMCAxNiAxNiIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHBhdGggZD0iTTggMTZDMTIuNDE4MyAxNiAxNiAxMi40MTgzIDE2IDhDMTYgMy41ODE3IDEyLjQxODMgMCA4IDBDMy41ODE3IDAgMCAzLjU4MTcgMCA4QzAgMTIuNDE4MyAzLjU4MTcgMTYgOCAxNloiIGZpbGw9IiNGRjZCNkIiLz4KPHN2ZyB3aWR0aD0iMTYiIGhlaWdodD0iMTYiIHZpZXdCb3g9IjAgMCAxNiAxNiIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHBhdGggZD0iTTggMTZDMTIuNDE4MyAxNiAxNiAxMi40MTgzIDE2IDhDMTYgMy41ODE3IDEyLjQxODMgMCA4IDBDMy41ODE3IDAgMCAzLjU4MTcgMCA4QzAgMTIuNDE4MyAzLjU4MTcgMTYgOCAxNloiIGZpbGw9IiM0RUNEQzQiLz4KPC9zdmc+" 
-                 alt="Claude" class="site-favicon">
+          <div class="site-left">
+            <div class="site-favicon"></div>
             <span class="site-name">Claude</span>
           </div>
-          <div class="site-stats">
-            <div class="site-time">7m</div>
-            <div class="site-visits">4 visits</div>
+          <div class="site-right">
+            <div class="site-time" id="claudeTime">0s</div>
+            <div class="site-visits" id="claudeVisits">0 visits</div>
           </div>
         </div>
       </div>
     </div>
 
-    <div class="footer">
-      <button class="reset-btn" id="resetBtn">Reset Today</button>
-    </div>
-    <div id="disabledOverlay" style="display:none; position:absolute; top:0; left:0; width:100%; height:100%; background:rgba(30,30,30,0.7); z-index:1000; pointer-events:auto; filter: grayscale(1) blur(1.5px);">
-      <div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:#aaa;font-size:18px;font-weight:600;">Extension is OFF</div>
+    <!-- Disabled Overlay -->
+    <div class="disabled-overlay" id="disabledOverlay" style="display: none;">
+      <div class="disabled-text">Extension is OFF</div>
+      <div class="disabled-subtitle">Toggle to start tracking</div>
     </div>
   </div>
 
