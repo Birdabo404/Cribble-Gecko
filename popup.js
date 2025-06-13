@@ -1,23 +1,61 @@
-// Chart configuration
-const CHART_WIDTH = 244;
-const CHART_HEIGHT = 38;
-const CHART_POINTS = 20;
-
 // Usage tracking
-let usageHistory = [];
 let updateInterval;
 let realtimeData = null;
 
-// AI domains to track
-const AI_DOMAINS = [
-  'openai.com', 'chat.openai.com', 'chatgpt.com',
-  'claude.ai', 'anthropic.com',
-  'bard.google.com', 'gemini.google.com',
-  'copilot.microsoft.com', 'bing.com/chat',
-  'perplexity.ai', 'you.com', 'character.ai',
-  'poe.com', 'replika.ai', 'jasper.ai',
-  'writesonic.com', 'copy.ai', 'rytr.me'
+// Multiplier thresholds (mirror background)
+const STREAK_MULTIPLIERS = [
+  { days: 100, multiplier: 3 },
+  { days: 30,  multiplier: 1.7 },
+  { days: 7,   multiplier: 1.2 },
+  { days: 0,   multiplier: 1 }
 ];
+
+function getStreakMultiplier(streak) {
+  for (const t of STREAK_MULTIPLIERS) {
+    if (streak >= t.days) return t.multiplier;
+  }
+  return 1;
+}
+
+// Score animation globals
+let animatedScore = null;
+let animFrame = null;
+let animStart = 0;
+let animFrom = 0;
+let animTo = 0;
+const ANIM_DURATION = 800; // ms
+
+function easeOutQuad(t){return 1-(1-t)*(1-t);} // easing
+
+function startScoreAnimation(target){
+  if(animFrame) cancelAnimationFrame(animFrame);
+  animFrom = animatedScore??0;
+  animTo = target;
+  animStart = performance.now();
+  const step = (now)=>{
+    const progress = Math.min((now-animStart)/ANIM_DURATION,1);
+    animatedScore = Math.round(animFrom + (animTo-animFrom)*easeOutQuad(progress));
+    const el=document.getElementById('activityScore');
+    if(el) {
+      const scoreText = animatedScore.toLocaleString();
+      el.textContent = scoreText;
+      el.setAttribute('data-text', scoreText); // For glitch effect pseudo-elements
+    }
+    if(progress<1){animFrame=requestAnimationFrame(step);} else {
+       animFrame=null;
+       if(Math.random()<0.25 && el){
+         el.classList.add('flicker');
+         setTimeout(()=>{
+           if(el) el.classList.remove('flicker');
+         },600);
+       } 
+       chrome.storage.local.set({[LAST_SCORE_KEY]: animatedScore});
+    }
+  };
+  requestAnimationFrame(step);
+}
+
+const LAST_SCORE_KEY='lastDisplayedScore';
 
 // Initialize popup
 document.addEventListener('DOMContentLoaded', async () => {
@@ -26,13 +64,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupEventListeners();
   setupRealtimeUpdates();
   updateDisplay();
-  updateChartPath();
-  
   // Update every second
   if (updateInterval) clearInterval(updateInterval);
   updateInterval = setInterval(() => {
     updateDisplay();
-    updateChartPath();
   }, 1000);
 });
 
@@ -50,9 +85,23 @@ function setupEventListeners() {
       if (isEnabled) {
         if (overlay) overlay.style.display = 'none';
         if (toggleStatus) toggleStatus.textContent = 'AI Tracking is ON';
+        
+        // Notify background script that tracking is re-enabled
+        chrome.runtime.sendMessage({ type: 'EXTENSION_ENABLED' });
+        
+        // Refresh real-time data immediately
+        chrome.runtime.sendMessage({ type: 'GET_REALTIME_DATA' }, (response) => {
+          if (response) {
+            realtimeData = response;
+            updateDisplay();
+          }
+        });
       } else {
         if (overlay) overlay.style.display = 'flex';
         if (toggleStatus) toggleStatus.textContent = 'AI Tracking is OFF';
+        
+        // Notify background script that tracking is disabled
+        chrome.runtime.sendMessage({ type: 'EXTENSION_DISABLED' });
       }
     });
   }
@@ -85,11 +134,14 @@ function setupRealtimeUpdates() {
 async function loadStoredData() {
   try {
     const result = await chrome.storage.local.get([
-      'dailyStats', 'activeTimeTracking', 'timeTracking', 'usageHistory', 'cribbleEnabled'
+      'dailyStats', 'activeTimeTracking', 'timeTracking', 'cribbleEnabled', 'userStats', 'leaderboardInfo', LAST_SCORE_KEY
     ]);
     
-    if (result.usageHistory) {
-      usageHistory = result.usageHistory;
+    // Ensure leaderboardInfo exists (stub for now)
+    if (!result.leaderboardInfo) {
+      const stubInfo = { rank: 33, total: 50000 };
+      await chrome.storage.local.set({ leaderboardInfo: stubInfo });
+      result.leaderboardInfo = stubInfo;
     }
     
     // Set toggle state
@@ -109,52 +161,55 @@ async function loadStoredData() {
       if (overlay) overlay.style.display = 'none';
       if (toggleStatus) toggleStatus.textContent = 'AI Tracking is ON';
     }
+
+    // Don't pre-set animatedScore here - let updateDisplay handle the initial state
+    // This ensures proper 0 → first score animation on first AI website visit
   } catch (error) {
     console.error('Error loading stored data:', error);
   }
 }
 
 function updateDisplay() {
-  // Get stored data using background script keys
-  chrome.storage.local.get(['dailyStats', 'activeTimeTracking', 'timeTracking'], (data) => {
+  // Get stored data using background script keys plus userStats for scoring
+  chrome.storage.local.get(['dailyStats', 'activeTimeTracking', 'timeTracking', 'userStats', 'leaderboardInfo'], (data) => {
     const today = new Date().toISOString().split('T')[0];
     const dailyStats = data.dailyStats?.[today] || {};
     const activeTimeData = data.activeTimeTracking?.[today] || {};
     const timeData = data.timeTracking?.[today] || {};
+    const userStats = data.userStats || {};
+    const leaderboardInfo = data.leaderboardInfo || {};
     
-    // Calculate totals from stored data
+    // Visits for today
     let totalVisits = Object.values(dailyStats).reduce((sum, count) => sum + count, 0);
-    let storedActiveTime = Object.values(activeTimeData).reduce((sum, time) => sum + time, 0);
-    let storedTotalTime = Object.values(timeData).reduce((sum, time) => sum + time, 0);
-    
-    // Add real-time data if available
-    let liveActiveTime = storedActiveTime;
-    let liveTotalTime = storedTotalTime;
-    
+
+    // Combine stored data with real-time delta so counters progress smoothly
+    let liveActiveTime, liveTotalTime;
     if (realtimeData) {
-      const now = Date.now();
-      const timeSinceUpdate = now - realtimeData.timestamp;
-      
-      // Add current session times
-    if (realtimeData.sessions) {
-      realtimeData.sessions.forEach(session => {
-        if (session.isActive) {
-          liveActiveTime += timeSinceUpdate;
-          liveTotalTime += timeSinceUpdate;
-        }
-      });
-    }
+      liveActiveTime = realtimeData.totalActiveTime;
+      liveTotalTime  = realtimeData.totalTime;
+    } else {
+      liveActiveTime = Object.values(activeTimeData).reduce((s,t)=>s+t,0);
+      liveTotalTime  = Object.values(timeData).reduce((s,t)=>s+t,0);
     }
 
     // Convert milliseconds to seconds for display
     const activeTimeSeconds = Math.floor(liveActiveTime / 1000);
     const totalTimeSeconds = Math.floor(liveTotalTime / 1000);
 
-    // Update activity score (based on active time in minutes)
-    const activityScore = Math.min(Math.floor(activeTimeSeconds / 60), 999);
+    // Display total SCORE instead of active minutes
+    const totalScore = userStats.totalScore || 0;
     const scoreElement = document.getElementById('activityScore');
     if (scoreElement) {
-      scoreElement.textContent = activityScore;
+      if (animatedScore === null) {
+        // Set to current score immediately, no animation on first load
+        animatedScore = totalScore;
+        const scoreText = animatedScore.toLocaleString();
+        scoreElement.textContent = scoreText;
+        scoreElement.setAttribute('data-text', scoreText); // For glitch effect
+      }
+      if (totalScore !== animTo) {
+        startScoreAnimation(totalScore);
+      }
     }
     
     // Update stats
@@ -166,110 +221,79 @@ function updateDisplay() {
     if (visitsElement) visitsElement.textContent = totalVisits;
     
     // Show live indicator if there are active sessions
-    const hasActiveSessions = realtimeData?.sessions?.some(s => s.isActive) || false;
     if (activeTimeElement) {
-      activeTimeElement.innerHTML = hasActiveSessions 
+      activeTimeElement.innerHTML = realtimeData?.sessions?.some(s => s.isActive) 
         ? `${formatTime(activeTimeSeconds)}<span class="live-indicator"></span>`
         : formatTime(activeTimeSeconds);
     }
     
     if (totalTimeElement) totalTimeElement.textContent = formatTime(totalTimeSeconds);
     
-    // Calculate efficiency (active time / total time)
-    const efficiency = totalTimeSeconds > 0 ? Math.round((activeTimeSeconds / totalTimeSeconds) * 100) : 100;
-    if (efficiencyElement) efficiencyElement.textContent = `${efficiency}%`;
+    // Calculate efficiency (active time / total time) with better edge case handling
+    let efficiency = 0;
+    if (totalTimeSeconds > 0 && activeTimeSeconds >= 0) {
+      efficiency = Math.round((activeTimeSeconds / totalTimeSeconds) * 100);
+      // Cap efficiency at 100% to handle any calculation edge cases
+      efficiency = Math.min(efficiency, 100);
+    } else if (totalTimeSeconds === 0 && activeTimeSeconds === 0) {
+      efficiency = 0; // No usage yet
+    } else if (totalTimeSeconds === 0 && activeTimeSeconds > 0) {
+      // Edge case: somehow have active time but no total time (shouldn't happen)
+      efficiency = 100;
+    }
+    if (efficiencyElement) {
+      efficiencyElement.textContent = `${efficiency}%`;
+      efficiencyElement.classList.remove('eff-good','eff-ok','eff-bad');
+      if (efficiency >= 75) efficiencyElement.classList.add('eff-good');
+      else if (efficiency >= 40) efficiencyElement.classList.add('eff-ok');
+      else efficiencyElement.classList.add('eff-bad');
+    }
     
-    // Update rank based on activity
-    updateRank(activityScore, totalVisits);
+    // Update multiplier & subs status
+    const multiplierText = document.getElementById('multiplierText');
+    if (multiplierText) {
+      const streak = userStats.streak || 1;
+      const mult = getStreakMultiplier(streak);
+      multiplierText.textContent = `Multiplier: ${mult}x`;
+      
+      // Update badge styling based on multiplier
+      multiplierText.className = mult === 1 ? 'multiplier-badge none' : 'multiplier-badge';
+    }
+
+    const subStatusText = document.getElementById('subStatusText');
+    if (subStatusText) {
+      // Map subscription tiers to developer-friendly terms
+      const tierMap = {
+        'Free Tier': 'DEV',
+        'Pro': 'PRO',
+        'Enterprise': 'ENTERPRISE',
+        'Team': 'TEAM'
+      };
+      const currentTier = userStats.subscriptionTier || 'Free Tier';
+      subStatusText.textContent = `Tier: ${tierMap[currentTier] || 'DEV'}`;
+    }
     
-    // Update site breakdown using stored data
-    updateSiteBreakdown(dailyStats, activeTimeData, totalVisits);
-    
-    // Update chart data
-    updateUsageHistory(activeTimeSeconds);
+    // Update global rank (# / total)
+    const globalRankElem = document.getElementById('globalRank');
+    if (globalRankElem) {
+      const rankNum = leaderboardInfo.rank ?? '--';
+      const totalNum = leaderboardInfo.total ?? '--';
+      globalRankElem.textContent = `🏆 Rank #${rankNum} / ${totalNum}`;
+    }
+
+    // Live status indicator
+    const statusDot = document.getElementById('statusDot');
+    const statusText = document.getElementById('statusText');
+    if (statusDot && statusText) {
+      const activeThreshold = 30000; // 30 s
+      const lastActiveAt = userStats.lastActiveAt || 0;
+      const isActiveNow = Date.now() - lastActiveAt < activeThreshold;
+      statusDot.className = `status-dot ${isActiveNow ? 'active' : 'inactive'}`;
+      statusText.textContent = isActiveNow ? 'Active' : 'Inactive';
+    }
   });
 }
 
-function updateRank(score, visits) {
-  const rankElement = document.getElementById('rank');
-  if (!rankElement) return;
-  
-  // Use same ranking logic as background script
-  const activeMinutes = score; // score is already in minutes
-  
-  let rank = 'AI Minimalist';
-  if (activeMinutes >= 240 || visits >= 40) rank = 'AI Addict';
-  else if (activeMinutes >= 120 || visits >= 25) rank = 'AI Dependent'; 
-  else if (activeMinutes >= 60 || visits >= 15) rank = 'AI Helper';
-  else if (activeMinutes >= 15 || visits >= 5) rank = 'Balanced Coder';
-  
-  rankElement.textContent = rank;
-}
-
-function updateSiteBreakdown(dailyStats, activeTimeData, totalVisits) {
-  const breakdown = document.getElementById('siteBreakdown');
-  if (!breakdown) return;
-  
-  breakdown.innerHTML = '';
-  
-  // Combine sites from both stats and time data
-  const allSites = new Set([
-    ...Object.keys(dailyStats),
-    ...Object.keys(activeTimeData)
-  ]);
-  
-  if (allSites.size === 0 || totalVisits === 0) {
-    breakdown.innerHTML = `
-      <div class="site-item">
-        <div class="site-left">
-          <div class="site-favicon"></div>
-          <span class="site-name">No AI usage today</span>
-        </div>
-        <div class="site-right">
-          <div class="site-time">0s</div>
-          <div class="site-visits">0 visits</div>
-        </div>
-      </div>
-    `;
-    return;
-  }
-  
-  // Create array of sites with their data
-  const sites = Array.from(allSites).map(domain => ({
-    domain,
-    visits: dailyStats[domain] || 0,
-    activeTime: activeTimeData[domain] || 0
-  }));
-  
-  // Sort by active time, then by visits
-  sites.sort((a, b) => {
-    if (b.activeTime !== a.activeTime) return b.activeTime - a.activeTime;
-    return b.visits - a.visits;
-  });
-  
-  // Show top sites
-  sites.slice(0, 5).forEach(site => {
-    const siteItem = document.createElement('div');
-    siteItem.className = 'site-item';
-    
-    const displayName = formatDomainName(site.domain);
-    const timeInSeconds = Math.floor(site.activeTime / 1000);
-    
-    siteItem.innerHTML = `
-      <div class="site-left">
-        <div class="site-favicon"></div>
-        <span class="site-name">${displayName}</span>
-      </div>
-      <div class="site-right">
-        <div class="site-time">${formatTime(timeInSeconds)}</div>
-        <div class="site-visits">${site.visits} visits</div>
-      </div>
-    `;
-    
-    breakdown.appendChild(siteItem);
-  });
-  }
-  
 function formatDomainName(domain) {
   // Clean domain names for display
   const cleanNames = {
@@ -321,114 +345,12 @@ function formatDomainName(domain) {
   for (const [key, value] of Object.entries(cleanNames)) {
     if (domain.includes(key.split('.')[0]) && domain.includes(key.split('.').slice(-2).join('.'))) {
       return value;
-}
+    }
   }
   
   // Fallback: capitalize first letter of domain name
   const siteName = domain.split('.')[0];
   return siteName.charAt(0).toUpperCase() + siteName.slice(1);
-}
-
-function updateUsageHistory(currentActiveTime) {
-  const now = Date.now();
-  
-  // If no history, start with baseline
-  if (usageHistory.length === 0) {
-    usageHistory.push({ time: now, value: currentActiveTime });
-    return;
-  }
-  
-  const last = usageHistory[usageHistory.length - 1];
-  
-  // Add new point if time has changed significantly or enough time has passed
-  if (currentActiveTime !== last.value || now - last.time > 30000) { // 30 seconds
-    usageHistory.push({ time: now, value: currentActiveTime });
-    
-    // Keep only last CHART_POINTS
-    if (usageHistory.length > CHART_POINTS) {
-      usageHistory.shift();
-    }
-    
-    // Save updated history
-    chrome.storage.local.set({ usageHistory });
-  }
-}
-
-function updateChartPath() {
-  const chartPath = document.getElementById('chartPath');
-  const chartArea = document.getElementById('chartArea');
-  const chartDot = document.getElementById('chartDot');
-  if (!chartPath || !chartArea || !chartDot) return;
-  
-  const baseline = CHART_HEIGHT / 2; // Middle of chart (22px)
-  const maxRise = 12; // Max pixels above baseline  
-  const maxX = CHART_WIDTH * 0.6; // Constrain to 60% of chart width
-  
-  // If no history, create a flat line at baseline (middle)
-  if (usageHistory.length === 0) {
-    const flatY = baseline;
-    let d = `M0,${flatY} L${maxX},${flatY}`;
-    chartPath.setAttribute('d', d);
-    chartArea.setAttribute('d', '');
-    chartDot.setAttribute('cx', 0);
-    chartDot.setAttribute('cy', flatY);
-    return;
-  }
-  
-  const maxValue = Math.max(...usageHistory.map(p => p.value), 1);
-    
-  // Create points for the line - only rise above baseline when there's actual activity
-  const points = usageHistory.map((p, i) => {
-    const x = Math.min((i / (CHART_POINTS - 1)) * maxX, maxX);
-    // If no activity (value = 0), stay at baseline. Otherwise rise above baseline.
-    const y = p.value === 0 ? baseline : baseline - (p.value / maxValue) * maxRise;
-    return { x, y: Math.min(baseline, y) };
-  });
-  
-  // Fill to have enough points
-  while (points.length < CHART_POINTS) {
-    const x = Math.min((points.length / (CHART_POINTS - 1)) * maxX, maxX);
-    points.push({ x, y: baseline });
-  }
-  
-  // Build the line path
-  let d = `M${points[0].x},${points[0].y}`;
-  for (let i = 1; i < points.length; i++) {
-    d += ` L${points[i].x},${points[i].y}`;
-  }
-  chartPath.setAttribute('d', d);
-  
-  // Build the trail - follows the line then drops dramatically to bottom
-  const last = points[points.length - 1];
-  const hasActivity = usageHistory.some(p => p.value > 0);
-  
-  if (hasActivity) {
-    // Create trail: start at bottom-left, go up to follow line, then drop back down
-    let areaD = `M${points[0].x},${CHART_HEIGHT}`; // Start at bottom
-    
-    // Go up to the start of the line
-    areaD += ` L${points[0].x},${points[0].y}`;
-    
-    // Follow the line path exactly
-    for (let i = 1; i < points.length; i++) {
-      areaD += ` L${points[i].x},${points[i].y}`;
-    }
-    
-    // Drop straight down from end of line to bottom
-    areaD += ` L${last.x},${CHART_HEIGHT}`;
-    
-    // Close the path back to start
-    areaD += ` Z`;
-    
-    chartArea.setAttribute('d', areaD);
-  } else {
-    // No trail when just coasting
-    chartArea.setAttribute('d', '');
-    }
-  
-  // Position the dot at the end of the line
-  chartDot.setAttribute('cx', last.x);
-  chartDot.setAttribute('cy', last.y);
 }
 
 function formatTime(seconds) {
@@ -454,17 +376,14 @@ function resetTodayData() {
     chrome.storage.local.set({
       dailyStats,
       activeTimeTracking,
-      timeTracking,
-      usageHistory: []
+      timeTracking
     });
     
     // Reset local state
-    usageHistory = [];
     realtimeData = null;
     
     // Update display
     updateDisplay();
-    updateChartPath();
     
     // Visual feedback
     const resetBtn = document.getElementById('resetBtn');
@@ -479,4 +398,4 @@ function resetTodayData() {
       resetBtn.style.borderColor = 'rgba(255, 255, 255, 0.15)';
     }, 1500);
   });
-  }
+}

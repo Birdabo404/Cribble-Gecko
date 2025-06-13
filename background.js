@@ -41,6 +41,79 @@ const AI_DOMAINS = [
   "beta.openai.com"
 ];
 
+// --- NEW: Gamified scoring system constants ---
+// Points awarded for various activities – tuned so that reaching 1 000 000 points takes months of steady use
+const SCORE_RULES = {
+  ACTIVE_MS: 0.0001,            // 0.1 pts / sec  (= 6 pts / min  ➜ 8 h active ≈ 2 880 pts)
+  VISIT: 50,                    // 50 pts per distinct page visit
+  UNIQUE_TOOL_BONUS: 250        // bonus the first time a specific AI tool is used each day
+};
+
+// Maximum score cap (100 million points)
+const MAX_SCORE = 100_000_000;
+
+// Anti-reload protection constants
+const VISIT_DEBOUNCE_MS = 30 * 1000; // 30 seconds (demo)
+const MIN_ONPAGE_MS = 2 * 1000; // 2 seconds (demo)
+
+// Streak-based multiplier tiers (highest condition met wins)
+const STREAK_MULTIPLIERS = [
+  { days: 100, multiplier: 3 },   // huge boost on the century mark
+  { days: 30,  multiplier: 1.7 },
+  { days: 7,   multiplier: 1.2 },
+  { days: 0,   multiplier: 1 }    // fallback
+];
+
+function getStreakMultiplier(streak) {
+  for (const tier of STREAK_MULTIPLIERS) {
+    if (streak >= tier.days) return tier.multiplier;
+  }
+  return 1;
+}
+
+// Rank titles based purely on totalScore
+const SCORE_RANKS = [
+  { min: 0,          title: 'Novice' },
+  { min: 100_000,    title: 'Apprentice' },
+  { min: 250_000,    title: 'Journeyman' },
+  { min: 500_000,    title: 'Expert' },
+  { min: 1_000_000,  title: 'Master' },
+  { min: 5_000_000,  title: 'Grandmaster' },
+  { min: 25_000_000, title: 'Legend' },
+  { min: 50_000_000, title: 'Mythic' },
+  { min: 75_000_000, title: 'God-Mode' }
+];
+
+function calculateRankByScore(score) {
+  // Iterate descending so we return the highest applicable title
+  for (let i = SCORE_RANKS.length - 1; i >= 0; i--) {
+    if (score >= SCORE_RANKS[i].min) return SCORE_RANKS[i].title;
+  }
+  return SCORE_RANKS[0].title;
+}
+
+// Utility to determine streak value & update storage date
+async function updateStreak(today) {
+  const res = await chrome.storage.local.get(['lastActive', 'userStats']);
+  const lastActive = res.lastActive || today;
+  const userStats = res.userStats || {};
+
+  // Calculate days difference (ignoring timezone nuances)
+  const diffDays = (new Date(today) - new Date(lastActive)) / 86_400_000;
+  if (diffDays === 1) {
+    userStats.streak = (userStats.streak || 0) + 1;
+  } else if (diffDays > 1) {
+    userStats.streak = 1; // reset streak
+  } else if (userStats.streak === undefined) {
+    userStats.streak = 1;
+  }
+
+  await chrome.storage.local.set({ userStats, lastActive: today });
+  return userStats.streak;
+}
+
+// --- END NEW SCORING CODE ---
+
 // --- NEW: Telemetry upload config ---
 const CRIBBLE_API_URL = 'https://cribble.dev/api/events/bulk';
 let extensionUserId = null;
@@ -56,24 +129,7 @@ chrome.storage.local.get(['userId'], (res) => {
   }
 });
 
-// Flush batched events every 30 s
-setInterval(async () => {
-  if (pendingEvents.length === 0) return;
-  try {
-    const events = [...pendingEvents];
-    pendingEvents.length = 0; // clear early to avoid duplicate flush in case of success
-    await fetch(CRIBBLE_API_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({ events })
-    });
-  } catch (err) {
-    // Push events back in case of failure (simple retry)
-    pendingEvents.unshift(...events);
-  }
-}, 30000);
+// Batch upload will be started by initializeExtension()
 // --- END NEW CODE ---
 
 // Track time spent on sites with activity detection
@@ -94,8 +150,10 @@ chrome.runtime.onInstalled.addListener(() => {
       totalVisits: 0,
       totalTimeSpent: 0,
       activeTimeSpent: 0,
-      streak: 0,
-      rank: 'Beginner'
+      streak: 1,
+      rank: 'Novice',
+      totalScore: 0,
+      lastActiveAt: Date.now()
     }
   });
   startRealtimeUpdates();
@@ -120,6 +178,17 @@ chrome.storage.local.get(['cribbleEnabled'], (data) => {
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes.cribbleEnabled) {
     CRIBBLE_ENABLED = changes.cribbleEnabled.newValue !== false;
+    if (!CRIBBLE_ENABLED) {
+       clearInterval(realtimeInterval);
+       realtimeInterval = null;
+       clearInterval(batchUploadInterval);
+       batchUploadInterval = null;
+       // End any live sessions to flush progress
+       Object.keys(activeTabData).forEach(tabId=>endSession(parseInt(tabId)));
+     } else {
+       startRealtimeUpdates();
+       startBatchUpload();
+     }
   }
 });
 
@@ -174,60 +243,127 @@ chrome.windows.onFocusChanged.addListener((windowId) => {
 
 // Listen for activity messages from content script
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message.type === 'GET_REALTIME_DATA') {
+    getCurrentSessionData().then(data => sendResponse(data));
+    return true;
+  } else if (message.type === 'EXTENSION_ENABLED') {
+    // Extension was re-enabled, restart tracking
+    CRIBBLE_ENABLED = true;
+    startRealtimeUpdates();
+    startBatchUpload();
+    
+    // Immediately check all open tabs for AI domains and resume tracking
+    chrome.tabs.query({}, (tabs) => {
+      tabs.forEach(tab => {
+        if (tab.url) {
+          const domain = getDomainFromUrl(tab.url);
+          if (isAIDomain(domain)) {
+            console.log(`[Cribble] Resuming tracking for ${domain} on tab ${tab.id}`);
+            startTimeTracking(tab.id, domain);
+          }
+        }
+      });
+    });
+    
+    console.log('[Cribble] Extension re-enabled, tracking resumed');
+    return;
+  } else if (message.type === 'EXTENSION_DISABLED') {
+    // Extension was disabled, stop tracking
+    CRIBBLE_ENABLED = false;
+    if (realtimeInterval) {
+      clearInterval(realtimeInterval);
+      realtimeInterval = null;
+    }
+    if (batchUploadInterval) {
+      clearInterval(batchUploadInterval);
+      batchUploadInterval = null;
+    }
+    // End any live sessions to flush progress
+    Object.keys(activeTabData).forEach(tabId => endSession(parseInt(tabId)));
+    console.log('[Cribble] Extension disabled, tracking stopped');
+    return;
+  }
+  
   if (!CRIBBLE_ENABLED) return;
+  
   if (message.type === 'USER_ACTIVITY' && sender.tab) {
     handleUserActivity(sender.tab.id);
   } else if (message.type === 'USER_IDLE' && sender.tab) {
     handleUserIdle(sender.tab.id);
-  } else if (message.type === 'GET_REALTIME_DATA') {
-    sendResponse(getCurrentSessionData());
   }
 });
 
-function getCurrentSessionData() {
+// After existing runtime message listener add
+// Alarm listener for delayed visit scoring
+function handleVisitAlarm(alarm){
+    if(!alarm.name.startsWith('visit-')) return;
+    const parts = alarm.name.split('-'); // ['visit', tabId, domain(with dots)]
+    if(parts.length < 3) return;
+    const tabId = parseInt(parts[1]);
+    const domain = parts.slice(2).join('-');
+    chrome.tabs.get(tabId, (tab)=>{
+        if(!tab || !tab.url || getDomainFromUrl(tab.url)!==domain) return; // user navigated away
+        const today = new Date().toISOString().split('T')[0];
+        const key = `${today}:${domain}`;
+        if(lastVisitTimes[key] && Date.now()-lastVisitTimes[key] < VISIT_DEBOUNCE_MS) return;
+        chrome.storage.local.get(['dailyStats','userStats'], (data)=>{
+            const dailyStats=data.dailyStats||{};
+            const userStats=data.userStats||{ totalVisits:0,totalScore:0,streak:1,rank:'Novice' };
+            if(!dailyStats[today]) dailyStats[today] = {};
+            dailyStats[today][domain] = (dailyStats[today][domain]||0)+1;
+            userStats.totalVisits = (userStats.totalVisits||0)+1;
+            applyVisitScoring(domain,today,userStats,dailyStats);
+            lastVisitTimes[key]=Date.now();
+            chrome.storage.local.set({dailyStats,userStats});
+        });
+    });
+}
+
+function registerAlarmListener(){
+  try {
+    if(chrome.alarms && chrome.alarms.onAlarm){
+       chrome.alarms.onAlarm.addListener(handleVisitAlarm);
+       console.log('[Cribble] Alarm listener registered successfully');
+    } else {
+       console.error('[Cribble] chrome.alarms API unavailable');
+    }
+  } catch (error) {
+    console.error('[Cribble] Error registering alarm listener:', error);
+  }
+}
+
+async function getCurrentSessionData() {
   const now = Date.now();
   let totalActiveTime = 0;
   let totalTime = 0;
-  let currentSessions = [];
+  const currentSessions = [];
 
-  // Get stored data for today first
+  // stored times for today
   const today = new Date().toISOString().split('T')[0];
-  
-  chrome.storage.local.get(['activeTimeTracking', 'timeTracking'], (data) => {
-    const storedActiveTime = data.activeTimeTracking?.[today] || {};
-    const storedTotalTime = data.timeTracking?.[today] || {};
-    
-    // Add stored times
-    Object.values(storedActiveTime).forEach(time => totalActiveTime += time);
-    Object.values(storedTotalTime).forEach(time => totalTime += time);
-  });
+  const data = await chrome.storage.local.get(['activeTimeTracking', 'timeTracking']);
+  const storedActive = data.activeTimeTracking?.[today] || {};
+  const storedTotal = data.timeTracking?.[today] || {};
+  Object.values(storedActive).forEach(t => totalActiveTime += t);
+  Object.values(storedTotal).forEach(t => totalTime += t);
 
-  // Add current live session times
-  Object.entries(activeTabData).forEach(([tabId, session]) => {
-    const sessionTotalTime = now - session.startTime;
-    let sessionActiveTime = session.activeTime;
-    
+  // live sessions
+  for (const session of Object.values(activeTabData)) {
+    const sessionTotal = now - session.startTime;
+    let sessionActive = session.activeTime;
     if (session.isCurrentlyActive) {
-      sessionActiveTime += now - session.lastActiveStart;
+      sessionActive += now - session.lastActiveStart;
     }
-    
-    totalTime += sessionTotalTime;
-    totalActiveTime += sessionActiveTime;
-    
+    totalTime += sessionTotal;
+    totalActiveTime += sessionActive;
     currentSessions.push({
       domain: session.domain,
-      activeTime: sessionActiveTime,
-      totalTime: sessionTotalTime,
+      activeTime: sessionActive,
+      totalTime: sessionTotal,
       isActive: session.isCurrentlyActive
     });
-  });
+  }
 
-  return {
-    totalActiveTime,
-    totalTime,
-    sessions: currentSessions,
-    timestamp: now
-  };
+  return { totalActiveTime, totalTime, sessions: currentSessions, timestamp: now };
 }
 
 function updateActiveTimers() {
@@ -243,14 +379,9 @@ function updateActiveTimers() {
 
 function broadcastTimeUpdate() {
   // Send update to any listening popups
-  try {
-    chrome.runtime.sendMessage({
-      type: 'REALTIME_UPDATE',
-      data: getCurrentSessionData()
-    });
-  } catch (error) {
-    // Popup not open, ignore error
-  }
+  getCurrentSessionData().then(data=>{
+    chrome.runtime.sendMessage({type:'REALTIME_UPDATE',data});
+  });
 }
 
 // Save current progress to storage every second
@@ -261,13 +392,28 @@ async function saveCurrentProgress() {
   const now = Date.now();
   
   try {
-    const data = await chrome.storage.local.get(['activeTimeTracking', 'timeTracking']);
+    const data = await chrome.storage.local.get(['activeTimeTracking', 'timeTracking', 'userStats']);
     const activeTimeTracking = data.activeTimeTracking || {};
     const timeTracking = data.timeTracking || {};
+    const userStats = data.userStats || {
+      totalVisits: 0,
+      totalTimeSpent: 0,
+      activeTimeSpent: 0,
+      streak: 1,
+      rank: 'Novice',
+      totalScore: 0
+    };
+    // Ensure streak is up-to-date daily
+    const currentStreak = await updateStreak(today);
+    const streakMultiplier = getStreakMultiplier(currentStreak);
     
     if (!activeTimeTracking[today]) activeTimeTracking[today] = {};
     if (!timeTracking[today]) timeTracking[today] = {};
     
+    let scoreDelta = 0;
+    let totalActiveDelta = 0;
+    let totalTimeDelta = 0;
+
     Object.entries(activeTabData).forEach(([tabId, session]) => {
       const domain = session.domain;
       
@@ -294,6 +440,11 @@ async function saveCurrentProgress() {
         version: 'v1'
       });
       
+      // ---- SCORING ----
+      scoreDelta += sessionActiveTime * SCORE_RULES.ACTIVE_MS;
+      totalActiveDelta += sessionActiveTime;
+      totalTimeDelta += sessionTotalTime;
+
       // Reset session counters to avoid double counting
       session.startTime = now;
       session.activeTime = 0;
@@ -301,8 +452,21 @@ async function saveCurrentProgress() {
         session.lastActiveStart = now;
       }
     });
+    // Apply streak multiplier
+    scoreDelta *= streakMultiplier;
+
+    // Update user stats
+    userStats.activeTimeSpent = (userStats.activeTimeSpent || 0) + totalActiveDelta;
+    userStats.totalTimeSpent = (userStats.totalTimeSpent || 0) + totalTimeDelta;
+    userStats.totalScore = (userStats.totalScore || 0) + Math.round(scoreDelta);
+    userStats.streak = currentStreak;
+    userStats.rank = calculateRankByScore(userStats.totalScore);
+    // Keep totalScore bounded at 100 million (visual cap)
+    if (userStats.totalScore > 100_000_000) userStats.totalScore = 100_000_000;
+    // Mark last active timestamp (ms) – helps determine active / inactive
+    userStats.lastActiveAt = Date.now();
     
-    await chrome.storage.local.set({ activeTimeTracking, timeTracking });
+    await chrome.storage.local.set({ activeTimeTracking, timeTracking, userStats });
   } catch (error) {
     console.error('Error saving progress:', error);
   }
@@ -323,30 +487,52 @@ function getDomainFromUrl(url) {
   }
 }
 
+// Award score for a visit, apply streak multiplier, update userStats & limits
+function applyVisitScoring(domain, today, userStats, dailyStats) {
+  let increment = SCORE_RULES.VISIT;
+  if (dailyStats[today][domain] === 1) {
+    increment += SCORE_RULES.UNIQUE_TOOL_BONUS;
+  }
+  increment = Math.round(increment * getStreakMultiplier(userStats.streak || 1));
+  userStats.totalScore = Math.min((userStats.totalScore || 0) + increment, MAX_SCORE);
+  userStats.rank = calculateRankByScore(userStats.totalScore);
+  userStats.lastActiveAt = Date.now();
+}
+
 function trackAIVisit(domain, tabId) {
   const today = new Date().toISOString().split('T')[0];
-  
+  const key = `${today}:${domain}`;
+  const now = Date.now();
+  // If within debounce window simply start tracking time but no score
+  if(lastVisitTimes[key] && (now - lastVisitTimes[key] < VISIT_DEBOUNCE_MS)){
+     startTimeTracking(tabId, domain);
+     return;
+  }
+
   chrome.storage.local.get(['dailyStats', 'userStats'], (data) => {
     const dailyStats = data.dailyStats || {};
-    const userStats = data.userStats || {};
+    const userStats = data.userStats || {
+      totalVisits: 0,
+      totalTimeSpent: 0,
+      activeTimeSpent: 0,
+      streak: 1,
+      rank: 'Novice',
+      totalScore: 0
+    };
     
     if (!dailyStats[today]) dailyStats[today] = {};
     dailyStats[today][domain] = (dailyStats[today][domain] || 0) + 1;
     
     userStats.totalVisits = (userStats.totalVisits || 0) + 1;
-    
-    // NEW: queue visit event (no time data yet)
-    pendingEvents.push({
-      user_id: extensionUserId,
-      timestamp: new Date().toISOString(),
-      domain,
-      active_ms: 0,
-      total_ms: 0,
-      visits: 1,
-      version: 'v1'
-    });
-    
-    chrome.storage.local.set({ dailyStats, userStats });
+
+    // schedule alarm to check after MIN_ONPAGE_MS
+    try {
+      if (chrome.alarms) {
+        chrome.alarms.create(`visit-${tabId}-${domain}`, { when: Date.now() + MIN_ONPAGE_MS });
+      }
+    } catch (error) {
+      console.error('[Cribble] Error creating alarm:', error);
+    }
     
     startTimeTracking(tabId, domain);
   });
@@ -434,15 +620,42 @@ function handleUserIdle(tabId) {
   }
 }
 
-function calculateRank(activeTimeToday, visitsToday) {
-  const activeMinutes = activeTimeToday / 60000;
-  
-  if (activeMinutes < 15 && visitsToday < 5) return 'AI Minimalist';
-  if (activeMinutes < 60 && visitsToday < 15) return 'Balanced Coder';
-  if (activeMinutes < 120 && visitsToday < 25) return 'AI Helper';
-  if (activeMinutes < 240 && visitsToday < 40) return 'AI Dependent';
-  return 'AI Addict';
+// Anti-reload protection cache
+const lastVisitTimes = {}; // key => timestamp
+
+// Batch upload tracking
+let batchUploadInterval = null;
+
+// Initialize extension when service worker starts
+function initializeExtension() {
+  console.log('[Cribble] Extension initializing...');
+  startRealtimeUpdates();
+  startBatchUpload();
+  registerAlarmListener();
 }
 
-// Start real-time updates when service worker starts
-startRealtimeUpdates();
+// Start batch upload for telemetry
+function startBatchUpload() {
+  if (batchUploadInterval) clearInterval(batchUploadInterval);
+  
+  batchUploadInterval = setInterval(async () => {
+    if (pendingEvents.length === 0) return;
+    try {
+      const events = [...pendingEvents];
+      pendingEvents.length = 0; // clear early to avoid duplicate flush in case of success
+      await fetch(CRIBBLE_API_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ events })
+      });
+    } catch (err) {
+      console.error('[Cribble] Failed to upload events:', err);
+      // Don't push events back to avoid infinite retry loops
+    }
+  }, 30000);
+}
+
+// Initialize when the service worker starts
+initializeExtension();

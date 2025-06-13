@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Cribble</title>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
     * {
       margin: 0;
@@ -12,34 +13,102 @@
     }
 
     body {
+      border-radius: 20px;
       width: 340px;
-      height: 500px;
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      background: linear-gradient(135deg, #000000 0%, #1a1a1a 100%);
-      color: white;
-      border: none;
+      min-height: 250px;
+      font-family: 'IBM Plex Mono', monospace;
+      background: 
+        radial-gradient(circle at 50% 0%, rgba(0,255,128,0.08) 0%, rgba(0,0,0,0.3) 60%),
+        radial-gradient(circle at 50% 100%, rgba(255,0,128,0.06) 0%, rgba(0,0,0,0.3) 60%),
+        #1a1a1a;
+      color: #e0e0e0;
       outline: none;
       overflow: hidden;
+      position: relative;
+      border: 1px solid rgba(255,255,255,0.1);
+    }
+
+    /* Enhanced CRT scan lines - like an old TV */
+    body::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: repeating-linear-gradient(
+        0deg,
+        transparent 0px,
+        transparent 1px,
+        rgba(0,255,128,0.03) 1px,
+        rgba(0,255,128,0.03) 2px,
+        transparent 2px,
+        transparent 3px
+      );
+      z-index: 1000;
+      mix-blend-mode: screen;
+      opacity: 0.8;
+      animation: scanlines 2s linear infinite;
+    }
+
+    @keyframes scanlines {
+      0% { transform: translateY(0px); }
+      100% { transform: translateY(3px); }
+    }
+
+    /* CRT screen curvature and additional effects */
+    body::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: 
+        /* TV grain noise */
+        radial-gradient(circle at 25% 25%, rgba(255,255,255,0.02) 1px, transparent 1px),
+        radial-gradient(circle at 75% 75%, rgba(0,255,128,0.02) 1px, transparent 1px),
+        /* Horizontal retrace lines */
+        repeating-linear-gradient(
+          90deg,
+          transparent 0px,
+          transparent 100px,
+          rgba(0,255,128,0.01) 100px,
+          rgba(0,255,128,0.01) 101px,
+          transparent 101px,
+          transparent 200px
+        );
+      background-size: 3px 3px, 5px 5px, 100% 100%;
+      opacity: 0.4;
+      z-index: 999;
+      animation: tv-flicker 0.15s infinite linear alternate;
+    }
+
+    @keyframes tv-flicker {
+      0% { opacity: 0.4; }
+      100% { opacity: 0.42; }
     }
 
     .container {
-      height: 100%;
+      display: flex;
+      flex-direction: column;
       position: relative;
+      z-index: 10;
     }
 
-    /* Header Card */
-    .header-card {
-      background: rgba(255, 255, 255, 0.08);
+    /* Refined glassmorphism cards */
+    .glass-card {
+      background: rgba(255, 255, 255, 0.06);
       backdrop-filter: blur(20px);
-      border: 1px solid rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.12);
       border-radius: 16px;
       margin: 12px;
       padding: 16px;
       position: relative;
       overflow: hidden;
+      box-shadow: 
+        0 8px 32px rgba(0,0,0,0.3),
+        inset 0 1px 0 rgba(255,255,255,0.1);
     }
 
-    .header-card::before {
+    /* Subtle top highlight */
+    .glass-card::before {
       content: '';
       position: absolute;
       top: 0;
@@ -49,196 +118,316 @@
       background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.2), transparent);
     }
 
-    .site-header {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      margin-bottom: 12px;
-    }
-
-    .site-icon {
-      width: 24px;
-      height: 24px;
-      background: linear-gradient(135deg, #ff6b6b, #4ecdc4);
-      border-radius: 6px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-weight: 700;
-      font-size: 12px;
-    }
-
-    .site-info {
-      flex: 1;
-    }
-
-    .site-name {
-      font-size: 16px;
-      font-weight: 600;
-      margin-bottom: 2px;
-      background: linear-gradient(135deg, #ff6b6b, #4ecdc4, #45b7d1);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-    }
-
-    .site-subtitle {
-      font-size: 12px;
-      opacity: 0.6;
-    }
-
-    .activity-score {
-      font-size: 28px;
-      font-weight: 700;
-      background: linear-gradient(135deg, #4ecdc4, #44a08d);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-    }
-
-    /* Chart Section */
-    .chart-section {
-      margin-bottom: 12px;
-    }
-
-    .chart-container {
-      width: 100%;
-      height: 50px;
-      background: rgba(255, 255, 255, 0.04);
-      border-radius: 12px;
-      padding: 6px;
+    /* Header Card */
+    .header-card {
       margin-bottom: 8px;
     }
 
-    .chart-svg {
-      width: 100%;
-      height: 100%;
-    }
-
-    .chart-path {
-      fill: none;
-      stroke: url(#chartGradient);
-      stroke-width: 2;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-    }
-
-    .chart-area {
-      fill: url(#chartAreaGradient);
-      opacity: 0.3;
-    }
-
-    .chart-dot {
-      fill: #4ecdc4;
-      stroke: #fff;
-      stroke-width: 1;
-      animation: pulse-dot 2s infinite;
-    }
-
-    @keyframes pulse-dot {
-      0%, 100% { r: 2; opacity: 1; }
-      50% { r: 3; opacity: 0.7; }
-    }
-
-    .rank-section {
-      text-align: center;
-      margin-top: 6px;
-    }
-
-    .rank-label {
-      font-size: 9px;
-      opacity: 0.5;
-      margin-bottom: 3px;
-      text-transform: uppercase;
-      letter-spacing: 1px;
-      font-weight: 600;
-    }
-
-    .rank-badge {
-      font-size: 12px;
-      padding: 6px 14px;
-      background: rgba(255, 255, 255, 0.12);
-      border-radius: 20px;
-      display: inline-block;
-      backdrop-filter: blur(10px);
-      border: 1px solid rgba(255, 255, 255, 0.15);
-      font-weight: 600;
-      background: linear-gradient(135deg, #4ecdc4, #44a08d);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-      border: 1px solid rgba(78, 205, 196, 0.3);
-    }
-
-    /* Toggle Card Enhanced */
-    .toggle-card {
-      background: rgba(255, 255, 255, 0.08);
-      backdrop-filter: blur(20px);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: 16px;
-      margin: 0 12px 12px;
-      padding: 16px;
-      position: relative;
-      overflow: hidden;
-    }
-
-    .toggle-card::before {
-      content: '';
-      position: absolute;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: 1px;
-      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.2), transparent);
-    }
-
-    .toggle-section {
+    .site-header {
       display: flex;
       align-items: center;
       justify-content: space-between;
       margin-bottom: 12px;
     }
 
-    .toggle-info h3 {
-      font-size: 14px;
+
+
+    .site-name {
+      font-size: 12px;
       font-weight: 600;
-      margin-bottom: 3px;
+      color: #00ff80;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      text-shadow: 0 0 8px rgba(0,255,128,0.4);
     }
 
-    .toggle-info p {
-      font-size: 11px;
-      opacity: 0.6;
-    }
-
-    .card-actions {
+    .live-status {
       display: flex;
-      justify-content: center;
-      margin-top: 6px;
-    }
-
-    .reset-btn {
-      padding: 6px 14px;
-      background: rgba(255, 255, 255, 0.08);
-      border: 1px solid rgba(255, 255, 255, 0.15);
-      border-radius: 8px;
-      color: rgba(255, 255, 255, 0.7);
+      align-items: center;
+      gap: 6px;
       font-size: 10px;
-      cursor: pointer;
-      transition: all 0.3s ease;
-      backdrop-filter: blur(10px);
+      color: rgba(255,255,255,0.7);
       font-weight: 500;
     }
 
-    .reset-btn:hover {
-      background: rgba(255, 255, 255, 0.12);
-      color: rgba(255, 255, 255, 0.9);
-      transform: translateY(-1px);
+    .status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #00ff80;
+      box-shadow: 0 0 8px rgba(0,255,128,0.6);
+      animation: breathe 2s ease-in-out infinite;
     }
 
-    /* Switch Styling */
+    .status-dot.inactive {
+      background: #ff6b6b;
+      box-shadow: 0 0 8px rgba(255,107,107,0.6);
+      animation: none;
+    }
+
+    @keyframes breathe {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.2); opacity: 0.8; }
+    }
+
+    .rank-section {
+      text-align: center;
+      margin: 8px 0;
+    }
+
+    .rank-container {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+
+
+
+    .global-rank {
+      font-size: 12px;
+      font-weight: 600;
+      color: #ffd700;
+      letter-spacing: 0.5px;
+      text-shadow: 0 0 8px rgba(255,215,0,0.6);
+    }
+
+    /* Enhanced but minimal score display */
+    .score-box {
+      margin: 8px auto;
+      padding: 12px 20px;
+      background: 
+        radial-gradient(ellipse at center, rgba(0,255,128,0.15) 0%, rgba(0,255,128,0.03) 70%, transparent 100%);
+      border: 1px solid rgba(0,255,128,0.3);
+      border-radius: 12px;
+      box-shadow: 
+        0 0 20px rgba(0,255,128,0.2),
+        inset 0 1px 0 rgba(0,255,128,0.2);
+      display: inline-block;
+      position: relative;
+    }
+
+    .score-display {
+      font-size: 36px;
+      font-family: 'Courier New', monospace;
+      font-weight: 400;
+      color: #00ff80;
+      text-shadow: 0 0 12px rgba(0,255,128,0.6);
+      position: relative;
+      letter-spacing: -0.5px;
+      font-variant-numeric: tabular-nums;
+      animation: glitch-text 8s infinite linear;
+    }
+
+    /* Very subtle glitch effect for score text */
+    @keyframes glitch-text {
+      0%, 97%, 100% {
+        transform: translate(0);
+        filter: hue-rotate(0deg);
+      }
+      97.5% {
+        transform: translate(-0.5px, 0);
+        filter: hue-rotate(15deg);
+      }
+      98% {
+        transform: translate(0.5px, 0);
+        filter: hue-rotate(-15deg);
+      }
+      98.5% {
+        transform: translate(0, -0.5px);
+        filter: hue-rotate(10deg);
+      }
+    }
+
+    /* Very subtle RGB split effect */
+    .score-display::before,
+    .score-display::after {
+      content: attr(data-text);
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .score-display::before {
+      color: #ff0040;
+      animation: glitch-red 8s infinite linear;
+      z-index: -1;
+    }
+
+    .score-display::after {
+      color: #00ffff;
+      animation: glitch-blue 8s infinite linear;
+      z-index: -2;
+    }
+
+    @keyframes glitch-red {
+      0%, 97%, 100% {
+        transform: translate(0);
+        opacity: 0;
+      }
+      97.5%, 98.5% {
+        transform: translate(-0.5px, 0);
+        opacity: 0.15;
+      }
+    }
+
+    @keyframes glitch-blue {
+      0%, 97%, 100% {
+        transform: translate(0);
+        opacity: 0;
+      }
+      98%, 99% {
+        transform: translate(0.5px, 0);
+        opacity: 0.15;
+      }
+    }
+
+    .additional-info {
+      margin-top: 8px;
+      font-size: 9px;
+      text-align: center;
+      color: rgba(255,255,255,0.6);
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .multiplier-badge {
+      background: rgba(0,255,128,0.1);
+      border: 1px solid rgba(0,255,128,0.3);
+      padding: 2px 6px;
+      border-radius: 4px;
+      color: #00ff80;
+      font-weight: 600;
+    }
+
+    .multiplier-badge.none {
+      background: rgba(255,255,255,0.05);
+      border-color: rgba(255,255,255,0.2);
+      color: rgba(255,255,255,0.5);
+    }
+
+    .tier-badge {
+      background: rgba(255,215,0,0.1);
+      border: 1px solid rgba(255,215,0,0.3);
+      padding: 2px 6px;
+      border-radius: 4px;
+      color: #ffd700;
+      font-weight: 600;
+    }
+
+    .divider {
+      color: rgba(255,255,255,0.3);
+      font-weight: normal;
+    }
+
+    /* Stats Section */
+    .stats-section {
+      margin-bottom: 8px;
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .stat-item {
+      text-align: center;
+      padding: 8px;
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 8px;
+      backdrop-filter: blur(10px);
+    }
+
+    .stat-label {
+      font-size: 9px;
+      opacity: 0.6;
+      margin-bottom: 4px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      font-weight: 500;
+    }
+
+    .stat-value {
+      font-size: 16px;
+      font-weight: 600;
+      color: #ffffff;
+      text-shadow: 0 0 8px rgba(255,255,255,0.3);
+      font-family: 'Courier New', monospace;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.5px;
+    }
+
+    .stat-value.total {
+      color: #ffd700;
+      text-shadow: 0 0 8px rgba(255,215,0,0.4);
+    }
+
+    .stat-value.efficiency.eff-good {
+      color: #00ff80 !important;
+      text-shadow: 0 0 8px rgba(0,255,128,0.4) !important;
+    }
+    .stat-value.efficiency.eff-ok {
+      color: #ffd700 !important;
+      text-shadow: 0 0 8px rgba(255,215,0,0.4) !important;
+    }
+    .stat-value.efficiency.eff-bad {
+      color: #ff6b6b !important;
+      text-shadow: 0 0 8px rgba(255,107,107,0.4) !important;
+    }
+
+    .live-indicator {
+      display: inline-block;
+      width: 4px;
+      height: 4px;
+      background: #00ff80;
+      border-radius: 50%;
+      margin-left: 4px;
+      box-shadow: 0 0 6px rgba(0,255,128,0.6);
+      animation: pulse 1.5s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.6; transform: scale(1.2); }
+    }
+
+    /* Refined toggle styling */
+    .toggle-card {
+      text-align: center;
+    }
+
+    .toggle-section {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .toggle-info h3 {
+      font-size: 11px;
+      font-weight: 600;
+      color: rgba(255,255,255,0.8);
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+
+    /* iOS 16 style switch */
     .switch {
       position: relative;
       display: inline-block;
-      width: 44px;
-      height: 24px;
-      z-index: 10;
+      width: 51px;
+      height: 31px;
     }
 
     .switch input {
@@ -254,269 +443,141 @@
       left: 0;
       right: 0;
       bottom: 0;
-      background-color: rgba(255, 255, 255, 0.2);
-      transition: .3s;
-      border-radius: 24px;
+      background: #39393d;
+      transition: .4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+      border-radius: 31px;
+      border: none;
+      box-shadow: 
+        inset 0 0 0 2px rgba(255,255,255,0.1),
+        0 3px 8px rgba(0,0,0,0.15),
+        0 3px 1px rgba(0,0,0,0.06);
     }
 
     .slider:before {
       position: absolute;
       content: "";
-      height: 18px;
-      width: 18px;
-      left: 3px;
-      bottom: 3px;
-      background-color: white;
-      transition: .3s;
+      height: 27px;
+      width: 27px;
+      left: 2px;
+      bottom: 2px;
+      background: #ffffff;
+      transition: .4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
       border-radius: 50%;
-      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+      box-shadow: 
+        0 3px 8px rgba(0,0,0,0.15),
+        0 3px 1px rgba(0,0,0,0.06);
     }
 
     input:checked + .slider {
-      background: linear-gradient(135deg, #10b981, #059669);
+      background: #34c759;
+      box-shadow: 
+        inset 0 0 0 2px rgba(255,255,255,0.15),
+        0 3px 8px rgba(0,0,0,0.15),
+        0 3px 1px rgba(0,0,0,0.06);
     }
 
     input:checked + .slider:before {
       transform: translateX(20px);
+      box-shadow: 
+        0 3px 8px rgba(0,0,0,0.15),
+        0 3px 1px rgba(0,0,0,0.06);
     }
 
-    /* Disabled Overlay - Fix z-index issue */
+    /* Hover effects */
+    .slider:hover {
+      box-shadow: 
+        inset 0 0 0 2px rgba(255,255,255,0.15),
+        0 6px 20px rgba(0,0,0,0.15),
+        0 6px 6px rgba(0,0,0,0.1);
+    }
+
+    input:checked + .slider:hover {
+      box-shadow: 
+        inset 0 0 0 2px rgba(255,255,255,0.2),
+        0 6px 20px rgba(52,199,89,0.4),
+        0 6px 6px rgba(0,0,0,0.1);
+    }
+
+    /* Refined disabled overlay */
     .disabled-overlay {
       position: absolute;
       top: 0;
       left: 0;
       width: 100%;
       height: 100%;
-      background: rgba(0, 0, 0, 0.8);
-      z-index: 5;
+      background: rgba(0,0,0,0.7);
+      backdrop-filter: blur(8px);
+      border-radius: 20px;
+      z-index: 500;
       display: flex;
       align-items: center;
       justify-content: center;
       flex-direction: column;
       gap: 8px;
       pointer-events: none;
+      border: 1px solid rgba(255,255,255,0.1);
     }
 
     .disabled-text {
-      color: #aaa;
+      color: #ff6b6b;
       font-size: 16px;
       font-weight: 600;
+      text-shadow: 0 0 12px rgba(255,107,107,0.6);
     }
 
     .disabled-subtitle {
-      color: #666;
-      font-size: 12px;
-      opacity: 0.8;
-    }
-
-    .live-indicator {
-      display: inline-block;
-      width: 4px;
-      height: 4px;
-      background: #4ecdc4;
-      border-radius: 50%;
-      margin-left: 4px;
-      animation: pulse 2s infinite;
-    }
-
-    @keyframes pulse {
-      0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.4; transform: scale(0.8); }
-    }
-
-    /* Stats Section */
-    .stats-section {
-      background: rgba(255, 255, 255, 0.08);
-      backdrop-filter: blur(20px);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: 16px;
-      margin: 0 12px 12px;
-      padding: 16px;
-      position: relative;
-      overflow: hidden;
-    }
-
-    .stats-section::before {
-      content: '';
-      position: absolute;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: 1px;
-      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.2), transparent);
-    }
-
-    .stats-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 12px;
-    }
-
-    .stat-item {
-      text-align: center;
-    }
-
-    .stat-label {
+      color: rgba(255,255,255,0.6);
       font-size: 10px;
-      opacity: 0.6;
-      margin-bottom: 3px;
       text-transform: uppercase;
-      letter-spacing: 0.5px;
+      letter-spacing: 1px;
     }
 
-    .stat-value {
-      font-size: 16px;
-      font-weight: 600;
+    /* Refined flicker animation */
+    .flicker {
+      animation: subtle-flicker 0.3s ease-in-out 2;
     }
 
-    .stat-value.active {
-      background: linear-gradient(135deg, #4ecdc4, #44a08d);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-    }
-
-    .stat-value.total {
-      background: linear-gradient(135deg, #ffeaa7, #fdcb6e);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-    }
-
-    .stat-value.efficiency {
-      background: linear-gradient(135deg, #ff6b6b, #ee5a52);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-    }
-
-    /* Usage Details */
-    .usage-details {
-      background: rgba(255, 255, 255, 0.08);
-      backdrop-filter: blur(20px);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: 16px;
-      margin: 0 12px;
-      padding: 16px;
-      position: relative;
-      overflow: hidden;
-    }
-
-    .usage-details::before {
-      content: '';
-      position: absolute;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: 1px;
-      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.2), transparent);
-    }
-
-    .section-title {
-      font-size: 12px;
-      font-weight: 600;
-      margin-bottom: 10px;
-      opacity: 0.9;
-    }
-
-    .site-item {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 6px 0;
-    }
-
-    .site-left {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .site-favicon {
-      width: 14px;
-      height: 14px;
-      border-radius: 3px;
-      background: linear-gradient(135deg, #4ecdc4, #44a08d);
-    }
-
-    .site-name {
-      font-size: 11px;
-      font-weight: 500;
-    }
-
-    .site-right {
-      text-align: right;
-    }
-
-    .site-time {
-      font-size: 11px;
-      font-weight: 600;
-      background: linear-gradient(135deg, #4ecdc4, #44a08d);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-    }
-
-    .site-visits {
-      font-size: 9px;
-      opacity: 0.5;
+    @keyframes subtle-flicker {
+      0%, 100% { 
+        opacity: 1; 
+        text-shadow: 0 0 12px rgba(0,255,128,0.6);
+      }
+      50% { 
+        opacity: 0.7; 
+        text-shadow: 0 0 20px rgba(0,255,128,0.8);
+      }
     }
   </style>
 </head>
 <body>
   <div class="container">
     <!-- Header Card -->
-    <div class="header-card">
+    <div class="header-card glass-card">
       <div class="site-header">
-        <div class="site-icon">C</div>
-        <div class="site-info">
-          <div class="site-name">cribble.dev</div>
-          <div class="site-subtitle">Track your AI dependency</div>
-        </div>
-        <div class="activity-score" id="activityScore">0</div>
-    </div>
-
-      <div class="chart-section">
-      <div class="chart-container">
-          <svg class="chart-svg" viewBox="0 0 244 38">
-          <defs>
-            <linearGradient id="chartGradient" x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" style="stop-color:#4ecdc4;stop-opacity:1" />
-                <stop offset="100%" style="stop-color:#44a08d;stop-opacity:1" />
-            </linearGradient>
-            <linearGradient id="chartAreaGradient" x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" style="stop-color:#4ecdc4;stop-opacity:0.3" />
-                <stop offset="100%" style="stop-color:#4ecdc4;stop-opacity:0.05" />
-            </linearGradient>
-          </defs>
-          
-            <path class="chart-area" id="chartArea" d=""></path>
-            <path class="chart-path" id="chartPath" d="M0,19 L244,19"></path>
-            <circle class="chart-dot" id="chartDot" cx="0" cy="19" r="2"></circle>
-        </svg>
-        </div>
-        <div class="rank-section">
-          <div class="rank-label">STATUS</div>
-          <span class="rank-badge" id="rank">AI Minimalist</span>
+        <div class="site-name">🧠 Cribble Engine</div>
+        <div class="live-status">
+          <span class="status-dot active" id="statusDot"></span>
+          <span id="statusText">Active</span>
         </div>
       </div>
-    </div>
 
-    <!-- Toggle Card -->
-    <div class="toggle-card">
-      <div class="toggle-section">
-        <div class="toggle-info">
-          <h3 id="toggleStatus">AI Tracking is ON</h3>
-          <p>Monitor your AI usage across all sites</p>
+      <div class="rank-section">
+        <div class="rank-container">
+                     <div class="global-rank" id="globalRank">🏆 Rank #-- / --</div>
         </div>
-        <label class="switch">
-          <input type="checkbox" id="extensionToggle" checked>
-          <span class="slider"></span>
-        </label>
-      </div>
-      <div class="card-actions">
-        <button class="reset-btn" id="resetBtn">Reset Today</button>
+        <div class="score-box">
+          <span class="score-display" id="activityScore">0</span>
+        </div>
+        <div class="additional-info">
+          <span id="multiplierText" class="multiplier-badge none">Multiplier: 1x</span>
+          <span class="divider">•</span>
+                     <span id="subStatusText" class="tier-badge">Tier: DEV</span>
+        </div>
       </div>
     </div>
 
     <!-- Stats Section -->
-    <div class="stats-section">
+    <div class="stats-section glass-card">
       <div class="stats-grid">
         <div class="stat-item">
           <div class="stat-label">Visits</div>
@@ -527,30 +588,26 @@
           <div class="stat-value active" id="activeTime">0s<span class="live-indicator"></span></div>
         </div>
         <div class="stat-item">
-        <div class="stat-label">Total Time</div>
+          <div class="stat-label">Total Time</div>
           <div class="stat-value total" id="totalTime">0s</div>
-      </div>
+        </div>
         <div class="stat-item">
-        <div class="stat-label">Efficiency</div>
+          <div class="stat-label">Efficiency</div>
           <div class="stat-value efficiency" id="efficiency">0%</div>
         </div>
       </div>
     </div>
 
-    <!-- Usage Details -->
-    <div class="usage-details">
-      <div class="section-title">Today's AI Usage</div>
-      <div id="siteBreakdown">
-        <div class="site-item">
-          <div class="site-left">
-            <div class="site-favicon"></div>
-            <span class="site-name">Claude</span>
-          </div>
-          <div class="site-right">
-            <div class="site-time" id="claudeTime">0s</div>
-            <div class="site-visits" id="claudeVisits">0 visits</div>
-          </div>
+    <!-- Toggle Card -->
+    <div class="toggle-card glass-card">
+      <div class="toggle-section">
+        <div class="toggle-info">
+          <h3 id="toggleStatus">AI Tracking is ON</h3>
         </div>
+        <label class="switch">
+          <input type="checkbox" id="extensionToggle" checked>
+          <span class="slider"></span>
+        </label>
       </div>
     </div>
 
