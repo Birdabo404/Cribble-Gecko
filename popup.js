@@ -2,12 +2,21 @@
 let updateInterval;
 let realtimeData = null;
 
+// Score animation globals
+let animatedScore = null;
+let animFrame = null;
+let animStart = 0;
+let animFrom = 0;
+let animTo = 0;
+const ANIM_DURATION = 800; // ms
+
 // Multiplier thresholds (mirror background)
 const STREAK_MULTIPLIERS = [
-  { days: 100, multiplier: 3 },
-  { days: 30,  multiplier: 1.7 },
-  { days: 7,   multiplier: 1.2 },
-  { days: 0,   multiplier: 1 }
+  { days: 60, multiplier: 1.5 }, // late-quarter bonus
+  { days: 30, multiplier: 1.3 },
+  { days: 14, multiplier: 1.2 },
+  { days: 7,  multiplier: 1.1 },
+  { days: 0,  multiplier: 1 }
 ];
 
 function getStreakMultiplier(streak) {
@@ -16,14 +25,6 @@ function getStreakMultiplier(streak) {
   }
   return 1;
 }
-
-// Score animation globals
-let animatedScore = null;
-let animFrame = null;
-let animStart = 0;
-let animFrom = 0;
-let animTo = 0;
-const ANIM_DURATION = 800; // ms
 
 function easeOutQuad(t){return 1-(1-t)*(1-t);} // easing
 
@@ -127,6 +128,13 @@ function setupRealtimeUpdates() {
     if (message.type === 'REALTIME_UPDATE') {
       realtimeData = message.data;
       updateDisplay();
+    } else if (message.type === 'SCORE_UPDATE') {
+      // Real-time score update - animate the change if popup is open
+      const newScore = message.data.newScore;
+      if (animatedScore !== null) { // Only if popup is currently open
+        startScoreAnimation(newScore);
+        console.log(`[Cribble] Score increased by +${message.data.increment} points from ${message.data.domain}`);
+      }
     }
   });
 }
@@ -134,7 +142,7 @@ function setupRealtimeUpdates() {
 async function loadStoredData() {
   try {
     const result = await chrome.storage.local.get([
-      'dailyStats', 'activeTimeTracking', 'timeTracking', 'cribbleEnabled', 'userStats', 'leaderboardInfo', LAST_SCORE_KEY
+      'dailyStats', 'activeTimeTracking', 'timeTracking', 'cribbleEnabled', 'userStats', 'leaderboardInfo', 'hasBeenInitialized', LAST_SCORE_KEY
     ]);
     
     // Ensure leaderboardInfo exists (stub for now)
@@ -146,7 +154,14 @@ async function loadStoredData() {
     
     // Set toggle state
     const toggle = document.getElementById('extensionToggle');
-    const isEnabled = result.cribbleEnabled !== false; // Default to true
+    let isEnabled;
+    if (!result.hasBeenInitialized) {
+      // Fresh install - definitely disabled
+      isEnabled = false;
+    } else {
+      // Existing install - check actual setting
+      isEnabled = result.cribbleEnabled === true;
+    }
     if (toggle) {
       toggle.checked = isEnabled;
     }
@@ -161,9 +176,6 @@ async function loadStoredData() {
       if (overlay) overlay.style.display = 'none';
       if (toggleStatus) toggleStatus.textContent = 'AI Tracking is ON';
     }
-
-    // Don't pre-set animatedScore here - let updateDisplay handle the initial state
-    // This ensures proper 0 → first score animation on first AI website visit
   } catch (error) {
     console.error('Error loading stored data:', error);
   }
@@ -196,19 +208,32 @@ function updateDisplay() {
     const activeTimeSeconds = Math.floor(liveActiveTime / 1000);
     const totalTimeSeconds = Math.floor(liveTotalTime / 1000);
 
-    // Display total SCORE instead of active minutes
+    // Display total SCORE with animation ONLY on popup open
     const totalScore = userStats.totalScore || 0;
     const scoreElement = document.getElementById('activityScore');
     if (scoreElement) {
       if (animatedScore === null) {
-        // Set to current score immediately, no animation on first load
+        // This is the popup opening - get last stored score and animate from there
+        chrome.storage.local.get([LAST_SCORE_KEY], (result) => {
+          const lastStoredScore = result[LAST_SCORE_KEY] || 0;
+          animatedScore = lastStoredScore;
+          
+          // Set initial display
+          const initialText = animatedScore.toLocaleString();
+          scoreElement.textContent = initialText;
+          scoreElement.setAttribute('data-text', initialText);
+          
+          // Animate if there's a difference
+          if (totalScore !== lastStoredScore) {
+            startScoreAnimation(totalScore);
+          }
+        });
+      } else {
+        // Subsequent updates while popup is open - just update silently (no animation)
         animatedScore = totalScore;
         const scoreText = animatedScore.toLocaleString();
         scoreElement.textContent = scoreText;
-        scoreElement.setAttribute('data-text', scoreText); // For glitch effect
-      }
-      if (totalScore !== animTo) {
-        startScoreAnimation(totalScore);
+        scoreElement.setAttribute('data-text', scoreText);
       }
     }
     

@@ -38,30 +38,43 @@ const AI_DOMAINS = [
   "github.com/copilot",
   "labs.openai.com",
   "playground.openai.com",
-  "beta.openai.com"
+  "beta.openai.com",
+  "lovable.ai"
 ];
 
-// --- NEW: Gamified scoring system constants ---
-// Points awarded for various activities – tuned so that reaching 1 000 000 points takes months of steady use
+// --- QUARTERLY LEADERBOARD: 100M in 3 months (FIXED RATES) ---
 const SCORE_RULES = {
-  ACTIVE_MS: 0.0001,            // 0.1 pts / sec  (= 6 pts / min  ➜ 8 h active ≈ 2 880 pts)
-  VISIT: 50,                    // 50 pts per distinct page visit
-  UNIQUE_TOOL_BONUS: 250        // bonus the first time a specific AI tool is used each day
+  ACTIVE_MS: 0.001,             // 1 pt/sec = 3,600 pts/hour (reasonable active scoring)
+  VISIT: 50,                    // 50 pts per visit (down from 400)  
+  UNIQUE_TOOL_BONUS: 200        // 200 pts first time per tool per day (down from 2000)
 };
 
 // Maximum score cap (100 million points)
 const MAX_SCORE = 100_000_000;
 
-// Anti-reload protection constants
-const VISIT_DEBOUNCE_MS = 30 * 1000; // 30 seconds (demo)
-const MIN_ONPAGE_MS = 2 * 1000; // 2 seconds (demo)
+// Daily limits to prevent grinding abuse but allow ~274k/day for reaching 100M in 1 year
+const DAILY_LIMITS = {
+  MAX_ACTIVE_POINTS: 100_000,   // ~28 hours max elapsed time per day (100k ÷ 3600)
+  MAX_VISIT_POINTS: 10_000,     // ~200 visits max per day (10k ÷ 50)
+  MAX_UNIQUE_BONUS: 5_000,      // ~25 unique tools max per day (5k ÷ 200)
+  MAX_TOTAL_DAILY: 150_000      // 150k daily cap (allows steady progress)
+};
 
-// Streak-based multiplier tiers (highest condition met wins)
+// 3-month seasons - Update this date to your actual launch date
+const SEASON_START = new Date('2024-12-01'); // Current season start (adjust for production launch)
+const SEASON_LENGTH_MS = 90 * 24 * 60 * 60 * 1000; // 90 days
+
+// Anti-reload protection constants
+const VISIT_DEBOUNCE_MS = 30 * 1000; // 30 seconds
+const MIN_ONPAGE_MS = 2 * 1000; // 2 seconds
+
+// Reduced multipliers since base rates are higher
 const STREAK_MULTIPLIERS = [
-  { days: 100, multiplier: 3 },   // huge boost on the century mark
-  { days: 30,  multiplier: 1.7 },
-  { days: 7,   multiplier: 1.2 },
-  { days: 0,   multiplier: 1 }    // fallback
+  { days: 60, multiplier: 1.5 }, // late-quarter bonus
+  { days: 30, multiplier: 1.3 },
+  { days: 14, multiplier: 1.2 },
+  { days: 7,  multiplier: 1.1 },
+  { days: 0,  multiplier: 1 }
 ];
 
 function getStreakMultiplier(streak) {
@@ -71,17 +84,15 @@ function getStreakMultiplier(streak) {
   return 1;
 }
 
-// Rank titles based purely on totalScore
+// Quarterly rank progression (adjusted for new scoring rates)
 const SCORE_RANKS = [
-  { min: 0,          title: 'Novice' },
-  { min: 100_000,    title: 'Apprentice' },
-  { min: 250_000,    title: 'Journeyman' },
-  { min: 500_000,    title: 'Expert' },
-  { min: 1_000_000,  title: 'Master' },
-  { min: 5_000_000,  title: 'Grandmaster' },
-  { min: 25_000_000, title: 'Legend' },
-  { min: 50_000_000, title: 'Mythic' },
-  { min: 75_000_000, title: 'God-Mode' }
+  { min: 0,           title: 'Rookie' },
+  { min: 1_000_000,   title: 'Developer' },      // 1M (~7 days of good usage)
+  { min: 5_000_000,   title: 'Senior Dev' },     // 5M (~33 days)  
+  { min: 15_000_000,  title: 'Tech Lead' },      // 15M (~100 days)
+  { min: 35_000_000,  title: 'Architect' },      // 35M (~233 days)
+  { min: 60_000_000,  title: 'Principal' },      // 60M (~400 days)
+  { min: 100_000_000, title: 'AI Overlord' }     // 100M (~667 days)
 ];
 
 function calculateRankByScore(score) {
@@ -90,6 +101,41 @@ function calculateRankByScore(score) {
     if (score >= SCORE_RANKS[i].min) return SCORE_RANKS[i].title;
   }
   return SCORE_RANKS[0].title;
+}
+
+// QUARTERLY RESET SYSTEM
+function getCurrentSeason() {
+  const now = Date.now();
+  const seasonNumber = Math.floor((now - SEASON_START.getTime()) / SEASON_LENGTH_MS) + 1;
+  const seasonStart = new Date(SEASON_START.getTime() + (seasonNumber - 1) * SEASON_LENGTH_MS);
+  const seasonEnd = new Date(seasonStart.getTime() + SEASON_LENGTH_MS);
+  
+  return {
+    season: seasonNumber,
+    start: seasonStart,
+    end: seasonEnd,
+    daysRemaining: Math.ceil((seasonEnd.getTime() - now) / (24 * 60 * 60 * 1000))
+  };
+}
+
+function checkSeasonReset(userStats) {
+  const currentSeason = getCurrentSeason();
+  
+  // If user is from previous season, reset their score
+  if (!userStats.season || userStats.season < currentSeason.season) {
+    return {
+      ...userStats,
+      totalScore: 0,
+      season: currentSeason.season,
+      seasonStartDate: currentSeason.start.toISOString(),
+      // Keep some stats but reset competitive ones
+      prevSeasonScore: userStats.totalScore || 0,
+      prevSeasonRank: userStats.rank || 'Rookie',
+      dailyScores: {} // Reset daily tracking
+    };
+  }
+  
+  return userStats;
 }
 
 // Utility to determine streak value & update storage date
@@ -112,8 +158,6 @@ async function updateStreak(today) {
   return userStats.streak;
 }
 
-// --- END NEW SCORING CODE ---
-
 // --- NEW: Telemetry upload config ---
 const CRIBBLE_API_URL = 'https://cribble.dev/api/events/bulk';
 let extensionUserId = null;
@@ -129,66 +173,154 @@ chrome.storage.local.get(['userId'], (res) => {
   }
 });
 
-// Batch upload will be started by initializeExtension()
-// --- END NEW CODE ---
-
 // Track time spent on sites with activity detection
 let activeTabData = {};
-let realtimeInterval;
-let CRIBBLE_ENABLED = true;
+let realtimeInterval = null;
+let batchUploadInterval = null;
+let CRIBBLE_ENABLED = false; // Default to disabled
+let isInitialized = false;
+let lastTelemetryError = 0; // Track last telemetry error time
 
-// Initialize storage
-chrome.runtime.onInstalled.addListener(() => {
-  const today = new Date().toISOString().split('T')[0];
-  chrome.storage.local.set({ 
-    dailyStats: {},
-    timeTracking: {},
-    activeTimeTracking: {},
-    totalScore: 100,
-    lastActive: today,
-    userStats: {
-      totalVisits: 0,
-      totalTimeSpent: 0,
-      activeTimeSpent: 0,
-      streak: 1,
-      rank: 'Novice',
-      totalScore: 0,
-      lastActiveAt: Date.now()
-    }
-  });
-  startRealtimeUpdates();
+// Storage operation mutex to prevent race conditions
+let storageOperationLock = false;
+
+// STEP 1: Initialize storage on install
+chrome.runtime.onInstalled.addListener((details) => {
+  // Only reset storage on actual install or update, not on developer reload
+  if (details.reason === 'install' || details.reason === 'update') {
+    const today = new Date().toISOString().split('T')[0];
+    chrome.storage.local.set({ 
+      dailyStats: {},
+      timeTracking: {},
+      activeTimeTracking: {},
+      totalScore: 100,
+      lastActive: today,
+      cribbleEnabled: false, // Always start disabled
+      hasBeenInitialized: true,
+      userStats: {
+        totalVisits: 0,
+        totalTimeSpent: 0,
+        elapsedTimeSpent: 0,
+        streak: 1,
+        rank: 'Novice',
+        totalScore: 0,
+        lastActiveAt: Date.now()
+      }
+    }, () => {
+      console.log(`[Cribble] Extension ${details.reason} - disabled by default`);
+      // Force initialization after storage is set
+      initializeExtension();
+    });
+  } else {
+    console.log(`[Cribble] Extension reload detected (reason: ${details.reason}) - skipping storage reset`);
+  }
 });
 
-// Start real-time updates - runs continuously
-function startRealtimeUpdates() {
-  if (realtimeInterval) clearInterval(realtimeInterval);
+// STEP 4: Robust timer management functions
+function startTimers() {
+  console.log('[Cribble] Starting timers...');
   
+  // Start realtime updates
+  if (realtimeInterval) {
+    console.log('[Cribble] Clearing existing realtime interval');
+    clearInterval(realtimeInterval);
+  }
   realtimeInterval = setInterval(() => {
     updateActiveTimers();
     broadcastTimeUpdate();
-    saveCurrentProgress(); // Save progress every second
+    saveCurrentProgress();
   }, 1000);
+  console.log('[Cribble] Realtime timer started');
+  
+  // Start batch upload
+  if (batchUploadInterval) {
+    console.log('[Cribble] Clearing existing batch upload interval');
+    clearInterval(batchUploadInterval);
+  }
+  batchUploadInterval = setInterval(async () => {
+    if (pendingEvents.length === 0) return;
+    try {
+      const events = [...pendingEvents];
+      pendingEvents.length = 0;
+      
+      // Add timeout and better error handling
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 10000); // 10s timeout
+      
+      await fetch(CRIBBLE_API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ events }),
+        signal: controller.signal
+      });
+      
+      clearTimeout(timeoutId);
+      console.log(`[Cribble] Uploaded ${events.length} events`);
+    } catch (err) {
+      // Don't spam console with network errors - just log once per minute
+      const now = Date.now();
+      if (!lastTelemetryError || now - lastTelemetryError > 60000) {
+        console.warn('[Cribble] Telemetry upload failed (will retry):', err.message);
+        lastTelemetryError = now;
+      }
+      // Put events back for retry (but limit to prevent memory issues)
+      if (pendingEvents.length < 1000) {
+        pendingEvents.unshift(...events.slice(-100)); // Keep only last 100 events
+      }
+    }
+  }, 30000);
+  console.log('[Cribble] Batch upload timer started');
 }
 
-// Initialize cribbleEnabled
-chrome.storage.local.get(['cribbleEnabled'], (data) => {
-  CRIBBLE_ENABLED = data.cribbleEnabled !== false;
-});
+function stopTimers() {
+  console.log('[Cribble] Stopping timers...');
+  
+  if (realtimeInterval) {
+    clearInterval(realtimeInterval);
+    realtimeInterval = null;
+    console.log('[Cribble] Realtime timer stopped');
+  }
+  
+  if (batchUploadInterval) {
+    clearInterval(batchUploadInterval);
+    batchUploadInterval = null;
+    console.log('[Cribble] Batch upload timer stopped');
+  }
+}
 
+// Legacy function for compatibility
+function startRealtimeUpdates() {
+  startTimers();
+}
+
+// STEP 2: Initialize extension state synchronously
+function initializeExtensionState() {
+  return new Promise((resolve) => {
+    chrome.storage.local.get(['cribbleEnabled', 'hasBeenInitialized'], (data) => {
+      if (!data.hasBeenInitialized) {
+        // First install - wait for onInstalled to complete, don't initialize yet
+        console.log('[Cribble] First install detected - waiting for onInstalled to complete');
+        CRIBBLE_ENABLED = false;
+        isInitialized = false; // Don't mark as initialized yet
+        resolve(false); // Return false to prevent timer startup
+      } else {
+        // Existing install - use stored value
+        CRIBBLE_ENABLED = data.cribbleEnabled === true;
+        console.log(`[Cribble] Extension state loaded: ${CRIBBLE_ENABLED ? 'ENABLED' : 'DISABLED'}`);
+        isInitialized = true;
+        resolve(CRIBBLE_ENABLED);
+      }
+    });
+  });
+}
+
+// STEP 3: Storage change listener - only for UI sync, not logic control
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && changes.cribbleEnabled) {
-    CRIBBLE_ENABLED = changes.cribbleEnabled.newValue !== false;
-    if (!CRIBBLE_ENABLED) {
-       clearInterval(realtimeInterval);
-       realtimeInterval = null;
-       clearInterval(batchUploadInterval);
-       batchUploadInterval = null;
-       // End any live sessions to flush progress
-       Object.keys(activeTabData).forEach(tabId=>endSession(parseInt(tabId)));
-     } else {
-       startRealtimeUpdates();
-       startBatchUpload();
-     }
+  if (area === 'local' && changes.cribbleEnabled && isInitialized) {
+    const newValue = changes.cribbleEnabled.newValue === true;
+    console.log(`[Cribble] Storage change detected: ${newValue ? 'ENABLED' : 'DISABLED'}`);
+    // Only update the flag - popup messages will handle timer management
+    CRIBBLE_ENABLED = newValue;
   }
 });
 
@@ -200,7 +332,8 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     if (isAIDomain(domain)) {
       trackAIVisit(domain, tabId);
     } else {
-      endSession(tabId);
+      // Just pause instead of ending - user might navigate back
+      pauseTimeTracking(tabId);
     }
   }
 });
@@ -208,12 +341,38 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 // Track when user switches tabs
 chrome.tabs.onActivated.addListener((activeInfo) => {
   if (!CRIBBLE_ENABLED) return;
+  
+  console.log(`[Cribble] Tab activated: ${activeInfo.tabId}`);
+  
+  // End sessions for all other tabs when switching
+  Object.keys(activeTabData).forEach(tabId => {
+    if (parseInt(tabId) !== activeInfo.tabId) {
+      pauseTimeTracking(parseInt(tabId));
+    }
+  });
+  
   chrome.tabs.get(activeInfo.tabId, (tab) => {
     if (tab && tab.url) {
       const domain = getDomainFromUrl(tab.url);
+      console.log(`[Cribble] Switched to tab ${activeInfo.tabId} on domain: ${domain}`);
+      
       if (isAIDomain(domain)) {
-        resumeTimeTracking(activeInfo.tabId, domain);
+        // For AI domains, ensure tracking starts immediately
+        if (activeTabData[activeInfo.tabId]) {
+          // Resume existing session
+          resumeTimeTracking(activeInfo.tabId, domain);
+        } else {
+          // Start new session with content script injection
+          console.log(`[Cribble] Starting fresh tracking for ${domain} on tab ${activeInfo.tabId}`);
+          startTimeTrackingWithContentScript(activeInfo.tabId, domain);
+        }
+        
+        // Notify content script that tab was activated
+        chrome.tabs.sendMessage(activeInfo.tabId, { type: 'TAB_ACTIVATED' }).catch(() => {
+          console.log(`[Cribble] Could not notify content script on tab ${activeInfo.tabId} - might not be ready yet`);
+        });
       } else {
+        // Just pause for non-AI sites - don't end completely
         pauseTimeTracking(activeInfo.tabId);
       }
     }
@@ -224,6 +383,7 @@ chrome.tabs.onActivated.addListener((activeInfo) => {
 chrome.windows.onFocusChanged.addListener((windowId) => {
   if (!CRIBBLE_ENABLED) return;
   if (windowId === chrome.windows.WINDOW_ID_NONE) {
+    // User focused away from browser - pause all sessions
     Object.keys(activeTabData).forEach(tabId => {
       pauseTimeTracking(parseInt(tabId));
     });
@@ -234,6 +394,7 @@ chrome.windows.onFocusChanged.addListener((windowId) => {
         if (isAIDomain(domain)) {
           resumeTimeTracking(tabs[0].id, domain);
         } else {
+          // Just pause for non-AI sites when focused
           pauseTimeTracking(tabs[0].id);
         }
       }
@@ -247,49 +408,90 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     getCurrentSessionData().then(data => sendResponse(data));
     return true;
   } else if (message.type === 'EXTENSION_ENABLED') {
-    // Extension was re-enabled, restart tracking
-    CRIBBLE_ENABLED = true;
-    startRealtimeUpdates();
-    startBatchUpload();
+    console.log('[Cribble] EXTENSION_ENABLED message received');
     
-    // Immediately check all open tabs for AI domains and resume tracking
+    // Update state and storage
+    CRIBBLE_ENABLED = true;
+    chrome.storage.local.set({ cribbleEnabled: true }, () => {
+      console.log('[Cribble] Extension enabled state saved to storage');
+    });
+    
+    // Start timers (with safety checks)
+    startTimers();
+    
+    // Resume tracking for existing AI tabs
     chrome.tabs.query({}, (tabs) => {
       tabs.forEach(tab => {
         if (tab.url) {
           const domain = getDomainFromUrl(tab.url);
           if (isAIDomain(domain)) {
             console.log(`[Cribble] Resuming tracking for ${domain} on tab ${tab.id}`);
-            startTimeTracking(tab.id, domain);
+            startTimeTrackingWithContentScript(tab.id, domain);
           }
         }
       });
     });
     
-    console.log('[Cribble] Extension re-enabled, tracking resumed');
+    console.log('[Cribble] Extension successfully enabled');
     return;
   } else if (message.type === 'EXTENSION_DISABLED') {
-    // Extension was disabled, stop tracking
+    console.log('[Cribble] EXTENSION_DISABLED message received');
+    
+    // Update state and storage
     CRIBBLE_ENABLED = false;
-    if (realtimeInterval) {
-      clearInterval(realtimeInterval);
-      realtimeInterval = null;
-    }
-    if (batchUploadInterval) {
-      clearInterval(batchUploadInterval);
-      batchUploadInterval = null;
-    }
-    // End any live sessions to flush progress
+    chrome.storage.local.set({ cribbleEnabled: false }, () => {
+      console.log('[Cribble] Extension disabled state saved to storage');
+    });
+    
+    // Stop all timers and end sessions
+    stopTimers();
     Object.keys(activeTabData).forEach(tabId => endSession(parseInt(tabId)));
-    console.log('[Cribble] Extension disabled, tracking stopped');
+    
+    console.log('[Cribble] Extension successfully disabled');
     return;
   }
   
   if (!CRIBBLE_ENABLED) return;
   
   if (message.type === 'USER_ACTIVITY' && sender.tab) {
-    handleUserActivity(sender.tab.id);
+    console.log(`[Cribble] Received USER_ACTIVITY from tab ${sender.tab.id}`);
+    // Process activity if we have a session for this tab (more permissive than active-only)
+    if (activeTabData[sender.tab.id]) {
+      console.log(`[Cribble] Processing USER_ACTIVITY for tab ${sender.tab.id} (${activeTabData[sender.tab.id].domain})`);
+      handleUserActivity(sender.tab.id);
+    } else {
+      console.log(`[Cribble] No session found for tab ${sender.tab.id}, attempting to start tracking`);
+      // Try to start tracking if this is an AI domain
+      const domain = getDomainFromUrl(sender.tab.url);
+      if (isAIDomain(domain)) {
+        startTimeTracking(sender.tab.id, domain);
+        // Process the activity immediately after starting tracking
+        setTimeout(() => handleUserActivity(sender.tab.id), 100);
+      }
+    }
   } else if (message.type === 'USER_IDLE' && sender.tab) {
-    handleUserIdle(sender.tab.id);
+    console.log(`[Cribble] Received USER_IDLE from tab ${sender.tab.id}`);
+    // Process idle if we have a session for this tab
+    if (activeTabData[sender.tab.id]) {
+      console.log(`[Cribble] Processing USER_IDLE for tab ${sender.tab.id} (${activeTabData[sender.tab.id].domain})`);
+      handleUserIdle(sender.tab.id);
+    } else {
+      console.log(`[Cribble] No session found for tab ${sender.tab.id} - ignoring idle message`);
+    }
+  } else if (message.type === 'CONTENT_SCRIPT_READY' && sender.tab) {
+    // Content script is ready - ensure tracking is started for this tab
+    const domain = getDomainFromUrl(sender.tab.url);
+    if (isAIDomain(domain)) {
+      console.log(`[Cribble] Content script ready for ${domain} on tab ${sender.tab.id}`);
+      if (!activeTabData[sender.tab.id]) {
+        // Start tracking since content script is confirmed ready
+        startTimeTracking(sender.tab.id, domain);
+      } else {
+        console.log(`[Cribble] Session already exists for tab ${sender.tab.id} - resuming`);
+        // Resume the existing session
+        activeTabData[sender.tab.id].lastUpdateTime = Date.now();
+      }
+    }
   }
 });
 
@@ -306,6 +508,13 @@ function handleVisitAlarm(alarm){
         const today = new Date().toISOString().split('T')[0];
         const key = `${today}:${domain}`;
         if(lastVisitTimes[key] && Date.now()-lastVisitTimes[key] < VISIT_DEBOUNCE_MS) return;
+        
+        // Prevent concurrent storage operations
+        if (storageOperationLock) {
+            console.log('[Cribble] Storage operation in progress, skipping visit scoring');
+            return;
+        }
+        
         chrome.storage.local.get(['dailyStats','userStats'], (data)=>{
             const dailyStats=data.dailyStats||{};
             const userStats=data.userStats||{ totalVisits:0,totalScore:0,streak:1,rank:'Novice' };
@@ -338,7 +547,7 @@ async function getCurrentSessionData() {
   let totalTime = 0;
   const currentSessions = [];
 
-  // stored times for today
+  // Get stored times for today (only what's already been saved)
   const today = new Date().toISOString().split('T')[0];
   const data = await chrome.storage.local.get(['activeTimeTracking', 'timeTracking']);
   const storedActive = data.activeTimeTracking?.[today] || {};
@@ -346,20 +555,41 @@ async function getCurrentSessionData() {
   Object.values(storedActive).forEach(t => totalActiveTime += t);
   Object.values(storedTotal).forEach(t => totalTime += t);
 
-  // live sessions
-  for (const session of Object.values(activeTabData)) {
-    const sessionTotal = now - session.startTime;
-    let sessionActive = session.activeTime;
-    if (session.isCurrentlyActive) {
-      sessionActive += now - session.lastActiveStart;
+  // Get the currently active tab
+  const activeTabs = await chrome.tabs.query({active: true, lastFocusedWindow: true});
+  const activeTabId = activeTabs[0]?.id;
+
+  // Add live session deltas (time since last storage save)
+  for (const [tabId, session] of Object.entries(activeTabData)) {
+    // Calculate time since last update (incremental, same as saveCurrentProgress)
+    let timeSinceLastUpdate = now - session.lastUpdateTime;
+    let elapsedTimeDelta = 0;
+    const tabIdNum = parseInt(tabId);
+    
+    // Prevent huge time jumps (consistent with saveCurrentProgress)
+    timeSinceLastUpdate = Math.min(timeSinceLastUpdate, 5000);
+    
+    // ONLY process time for the currently focused tab
+    if (tabIdNum === activeTabId) {
+      // Add total time for focused tab
+      totalTime += timeSinceLastUpdate;
+      
+      // Only count elapsed time if user is currently active
+      if (session.isCurrentlyActive) {
+        elapsedTimeDelta = timeSinceLastUpdate;
+        
+        // Only count elapsed time for AI domains
+        if (isAIDomain(session.domain)) {
+          totalActiveTime += elapsedTimeDelta;
+        }
+      }
     }
-    totalTime += sessionTotal;
-    totalActiveTime += sessionActive;
+    
     currentSessions.push({
       domain: session.domain,
-      activeTime: sessionActive,
-      totalTime: sessionTotal,
-      isActive: session.isCurrentlyActive
+      elapsedTime: elapsedTimeDelta, // renamed from activeTime
+      totalTime: tabIdNum === activeTabId ? timeSinceLastUpdate : 0,
+      isActive: session.isCurrentlyActive && tabIdNum === activeTabId
     });
   }
 
@@ -367,26 +597,28 @@ async function getCurrentSessionData() {
 }
 
 function updateActiveTimers() {
-  const now = Date.now();
-  
-  Object.keys(activeTabData).forEach(tabId => {
-    const session = activeTabData[tabId];
-    if (session.isCurrentlyActive) {
-      session.lastUpdateTime = now;
-    }
-  });
+  // This function intentionally left empty - lastUpdateTime is managed by saveCurrentProgress
 }
 
 function broadcastTimeUpdate() {
   // Send update to any listening popups
   getCurrentSessionData().then(data=>{
-    chrome.runtime.sendMessage({type:'REALTIME_UPDATE',data});
+    chrome.runtime.sendMessage({type:'REALTIME_UPDATE',data}).catch(() => {
+      // Ignore if popup is not open
+    });
   });
 }
 
 // Save current progress to storage every second
 async function saveCurrentProgress() {
   if (Object.keys(activeTabData).length === 0) return;
+  
+  // Prevent concurrent storage operations
+  if (storageOperationLock) {
+    console.log('[Cribble] Storage operation in progress, skipping this cycle');
+    return;
+  }
+  storageOperationLock = true;
   
   const today = new Date().toISOString().split('T')[0];
   const now = Date.now();
@@ -395,80 +627,135 @@ async function saveCurrentProgress() {
     const data = await chrome.storage.local.get(['activeTimeTracking', 'timeTracking', 'userStats']);
     const activeTimeTracking = data.activeTimeTracking || {};
     const timeTracking = data.timeTracking || {};
-    const userStats = data.userStats || {
+    let userStats = data.userStats || {
       totalVisits: 0,
       totalTimeSpent: 0,
-      activeTimeSpent: 0,
+      elapsedTimeSpent: 0,
       streak: 1,
-      rank: 'Novice',
-      totalScore: 0
+      rank: 'Rookie',
+      totalScore: 0,
+      season: 1,
+      dailyScores: {}
     };
+
+    // Check for season reset first
+    userStats = checkSeasonReset(userStats);
+    
     // Ensure streak is up-to-date daily
     const currentStreak = await updateStreak(today);
     const streakMultiplier = getStreakMultiplier(currentStreak);
     
+    // Initialize daily tracking
     if (!activeTimeTracking[today]) activeTimeTracking[today] = {};
     if (!timeTracking[today]) timeTracking[today] = {};
+    if (!userStats.dailyScores) userStats.dailyScores = {};
+    if (!userStats.dailyScores[today]) userStats.dailyScores[today] = { active: 0, visits: 0, unique: 0, total: 0 };
     
     let scoreDelta = 0;
     let totalActiveDelta = 0;
     let totalTimeDelta = 0;
 
+    // Get the currently active tab to only process time for focused tabs
+    const activeTabs = await chrome.tabs.query({active: true, lastFocusedWindow: true});
+    const activeTabId = activeTabs[0]?.id;
+    
     Object.entries(activeTabData).forEach(([tabId, session]) => {
       const domain = session.domain;
+      const tabIdNum = parseInt(tabId);
       
-      // Calculate current session times
-      const sessionTotalTime = now - session.startTime;
-      let sessionActiveTime = session.activeTime;
+      // Calculate time deltas since last update (incremental, not cumulative)
+      let timeSinceLastUpdate = now - session.lastUpdateTime;
+      let activeTimeDelta = 0;
       
-      if (session.isCurrentlyActive) {
-        sessionActiveTime += now - session.lastActiveStart;
+      // Prevent huge time jumps (max 5 seconds per interval to handle delays/pauses)
+      timeSinceLastUpdate = Math.min(timeSinceLastUpdate, 5000);
+      
+      // ONLY process time for the currently focused tab
+      if (tabIdNum === activeTabId) {
+        // Always track total time for focused tab (regardless of activity)
+        timeTracking[today][domain] = (timeTracking[today][domain] || 0) + timeSinceLastUpdate;
+        totalTimeDelta += timeSinceLastUpdate;
+        
+        // Only track elapsed time when user is actually active
+        if (session.isCurrentlyActive) {
+          activeTimeDelta = timeSinceLastUpdate;
+        }
+        
+        // ONLY track elapsed time and scoring for AI domains
+        if (isAIDomain(domain)) {
+          // Only add to elapsed time if user was active
+          if (session.isCurrentlyActive) {
+            activeTimeTracking[today][domain] = (activeTimeTracking[today][domain] || 0) + activeTimeDelta;
+          }
+          
+          // NEW: queue event for telemetry upload
+          pendingEvents.push({
+            user_id: extensionUserId,
+            timestamp: new Date().toISOString(),
+            domain,
+            elapsed_ms: activeTimeDelta, // renamed from active_ms
+            total_ms: timeSinceLastUpdate,
+            visits: 0, // visit already counted separately
+            version: 'v1'
+          });
+          
+          // ---- SCORING WITH DAILY LIMITS (ONLY FOR AI DOMAINS) ----
+          const elapsedPoints = activeTimeDelta * SCORE_RULES.ACTIVE_MS;
+          const dailyElapsedPoints = userStats.dailyScores[today].active;
+          
+          // Apply daily limits
+          const allowedElapsedPoints = Math.min(elapsedPoints, Math.max(0, DAILY_LIMITS.MAX_ACTIVE_POINTS - dailyElapsedPoints));
+          
+          // Debug logging for scoring and activity
+          if (activeTimeDelta > 0) {
+            console.log(`[Cribble] Activity: ${domain} - Elapsed: ${activeTimeDelta}ms, Points: +${allowedElapsedPoints.toFixed(2)}`);
+          }
+          
+          scoreDelta += allowedElapsedPoints;
+          userStats.dailyScores[today].active += allowedElapsedPoints;
+          
+          totalActiveDelta += activeTimeDelta;
+        }
       }
-      
-      // Add to stored times (don't overwrite, add to existing)
-      timeTracking[today][domain] = (timeTracking[today][domain] || 0) + sessionTotalTime;
-      activeTimeTracking[today][domain] = (activeTimeTracking[today][domain] || 0) + sessionActiveTime;
-      
-      // NEW: queue event for telemetry upload
-      pendingEvents.push({
-        user_id: extensionUserId,
-        timestamp: new Date().toISOString(),
-        domain,
-        active_ms: sessionActiveTime,
-        total_ms: sessionTotalTime,
-        visits: 0, // visit already counted separately
-        version: 'v1'
-      });
-      
-      // ---- SCORING ----
-      scoreDelta += sessionActiveTime * SCORE_RULES.ACTIVE_MS;
-      totalActiveDelta += sessionActiveTime;
-      totalTimeDelta += sessionTotalTime;
 
-      // Reset session counters to avoid double counting
-      session.startTime = now;
-      session.activeTime = 0;
-      if (session.isCurrentlyActive) {
-        session.lastActiveStart = now;
-      }
+      // Always update session tracking for next cycle (for all sessions)
+      session.lastUpdateTime = now;
     });
+
     // Apply streak multiplier
     scoreDelta *= streakMultiplier;
 
+    // Apply total daily limit
+    const dailyTotal = userStats.dailyScores[today].total;
+    const allowedScoreDelta = Math.min(scoreDelta, Math.max(0, DAILY_LIMITS.MAX_TOTAL_DAILY - dailyTotal));
+    
     // Update user stats
-    userStats.activeTimeSpent = (userStats.activeTimeSpent || 0) + totalActiveDelta;
+    userStats.elapsedTimeSpent = (userStats.elapsedTimeSpent || 0) + totalActiveDelta;
     userStats.totalTimeSpent = (userStats.totalTimeSpent || 0) + totalTimeDelta;
-    userStats.totalScore = (userStats.totalScore || 0) + Math.round(scoreDelta);
+    const oldScore = userStats.totalScore || 0;
+    userStats.totalScore = Math.min(oldScore + Math.round(allowedScoreDelta), MAX_SCORE);
     userStats.streak = currentStreak;
     userStats.rank = calculateRankByScore(userStats.totalScore);
-    // Keep totalScore bounded at 100 million (visual cap)
-    if (userStats.totalScore > 100_000_000) userStats.totalScore = 100_000_000;
-    // Mark last active timestamp (ms) – helps determine active / inactive
+    userStats.dailyScores[today].total += Math.round(allowedScoreDelta);
     userStats.lastActiveAt = Date.now();
+    
+    // Only broadcast score updates if there's a meaningful change (reduce UI spam)
+    if (Math.round(allowedScoreDelta) > 0 && userStats.totalScore !== oldScore) {
+      chrome.runtime.sendMessage({
+        type: 'SCORE_UPDATE',
+        data: {
+          newScore: userStats.totalScore,
+          increment: Math.round(allowedScoreDelta),
+          domain: 'elapsed-time'
+        }
+      }).catch(() => {}); // Ignore if popup is not open
+    }
     
     await chrome.storage.local.set({ activeTimeTracking, timeTracking, userStats });
   } catch (error) {
     console.error('Error saving progress:', error);
+  } finally {
+    storageOperationLock = false;
   }
 }
 
@@ -489,14 +776,55 @@ function getDomainFromUrl(url) {
 
 // Award score for a visit, apply streak multiplier, update userStats & limits
 function applyVisitScoring(domain, today, userStats, dailyStats) {
-  let increment = SCORE_RULES.VISIT;
-  if (dailyStats[today][domain] === 1) {
-    increment += SCORE_RULES.UNIQUE_TOOL_BONUS;
+  // Check for season reset first
+  userStats = checkSeasonReset(userStats);
+  
+  // Initialize daily tracking
+  if (!userStats.dailyScores) userStats.dailyScores = {};
+  if (!userStats.dailyScores[today]) userStats.dailyScores[today] = { active: 0, visits: 0, unique: 0, total: 0 };
+  
+  let visitPoints = SCORE_RULES.VISIT;
+  let uniquePoints = 0;
+  
+  // Check daily limits for visits
+  if (userStats.dailyScores[today].visits < DAILY_LIMITS.MAX_VISIT_POINTS) {
+    const allowedVisitPoints = Math.min(visitPoints, DAILY_LIMITS.MAX_VISIT_POINTS - userStats.dailyScores[today].visits);
+    visitPoints = allowedVisitPoints;
+    userStats.dailyScores[today].visits += allowedVisitPoints;
+  } else {
+    visitPoints = 0;
   }
+  
+  // Check for unique tool bonus and daily limits
+  if (dailyStats[today][domain] === 1) {
+    if (userStats.dailyScores[today].unique < DAILY_LIMITS.MAX_UNIQUE_BONUS) {
+      const allowedUniquePoints = Math.min(SCORE_RULES.UNIQUE_TOOL_BONUS, DAILY_LIMITS.MAX_UNIQUE_BONUS - userStats.dailyScores[today].unique);
+      uniquePoints = allowedUniquePoints;
+      userStats.dailyScores[today].unique += allowedUniquePoints;
+    }
+  }
+  
+  let increment = visitPoints + uniquePoints;
   increment = Math.round(increment * getStreakMultiplier(userStats.streak || 1));
-  userStats.totalScore = Math.min((userStats.totalScore || 0) + increment, MAX_SCORE);
+  
+  // Apply total daily limit
+  const dailyTotal = userStats.dailyScores[today].total;
+  const allowedIncrement = Math.min(increment, Math.max(0, DAILY_LIMITS.MAX_TOTAL_DAILY - dailyTotal));
+  
+  userStats.totalScore = Math.min((userStats.totalScore || 0) + allowedIncrement, MAX_SCORE);
   userStats.rank = calculateRankByScore(userStats.totalScore);
+  userStats.dailyScores[today].total += allowedIncrement;
   userStats.lastActiveAt = Date.now();
+  
+  // Broadcast score update to popup for real-time animation
+  chrome.runtime.sendMessage({
+    type: 'SCORE_UPDATE',
+    data: {
+      newScore: userStats.totalScore,
+      increment: allowedIncrement,
+      domain: domain
+    }
+  }).catch(() => {}); // Ignore if popup is not open
 }
 
 function trackAIVisit(domain, tabId) {
@@ -505,7 +833,7 @@ function trackAIVisit(domain, tabId) {
   const now = Date.now();
   // If within debounce window simply start tracking time but no score
   if(lastVisitTimes[key] && (now - lastVisitTimes[key] < VISIT_DEBOUNCE_MS)){
-     startTimeTracking(tabId, domain);
+     startTimeTrackingWithContentScript(tabId, domain);
      return;
   }
 
@@ -514,7 +842,7 @@ function trackAIVisit(domain, tabId) {
     const userStats = data.userStats || {
       totalVisits: 0,
       totalTimeSpent: 0,
-      activeTimeSpent: 0,
+      elapsedTimeSpent: 0,
       streak: 1,
       rank: 'Novice',
       totalScore: 0
@@ -534,21 +862,65 @@ function trackAIVisit(domain, tabId) {
       console.error('[Cribble] Error creating alarm:', error);
     }
     
+    startTimeTrackingWithContentScript(tabId, domain);
+  });
+}
+
+function startTimeTrackingWithContentScript(tabId, domain) {
+  // First inject content script, then start tracking
+  chrome.scripting.executeScript({
+    target: { tabId: tabId },
+    files: ['content.js']
+  }).then(() => {
+    console.log(`[Cribble] Content script injected for new visit to ${domain} on tab ${tabId}`);
     startTimeTracking(tabId, domain);
+    
+    // Send activation message after a short delay to ensure content script is ready
+    setTimeout(() => {
+      chrome.tabs.sendMessage(tabId, { type: 'TAB_ACTIVATED' }).catch(() => {
+        console.log(`[Cribble] Could not send activation message to tab ${tabId}`);
+      });
+    }, 300);
+  }).catch(err => {
+    console.log(`[Cribble] Could not inject content script into tab ${tabId}: ${err.message}`);
+    // Still try to start tracking - content script might already be there
+    startTimeTracking(tabId, domain);
+    
+    // Try alternative injection method after a delay
+    setTimeout(() => {
+      chrome.scripting.executeScript({
+        target: { tabId: tabId },
+        files: ['content.js']
+      }).then(() => {
+        console.log(`[Cribble] Retry injection successful for tab ${tabId}`);
+        // Send activation message
+        setTimeout(() => {
+          chrome.tabs.sendMessage(tabId, { type: 'TAB_ACTIVATED' }).catch(() => {});
+        }, 300);
+      }).catch(() => {
+        console.log(`[Cribble] Retry injection also failed for tab ${tabId}`);
+      });
+    }, 1000);
   });
 }
 
 function startTimeTracking(tabId, domain) {
+  // Don't create duplicate sessions
+  if (activeTabData[tabId]) {
+    console.log(`[Cribble] Session already active for tab ${tabId} on ${domain}`);
+    return;
+  }
+  
   const now = Date.now();
   activeTabData[tabId] = {
     domain: domain,
     startTime: now,
     lastUpdateTime: now,
-    lastActiveStart: now,
     totalTime: 0,
     activeTime: 0,
-    isCurrentlyActive: true
+    isCurrentlyActive: false  // Start as inactive - require real user activity to score!
   };
+  console.log(`[Cribble] Started tracking tab ${tabId} on ${domain} (waiting for user activity)`);
 }
 
 function pauseTimeTracking(tabId) {
@@ -556,23 +928,53 @@ function pauseTimeTracking(tabId) {
     const now = Date.now();
     const session = activeTabData[tabId];
     
-    if (session.isCurrentlyActive) {
-      session.activeTime += now - session.lastActiveStart;
-    }
-    
     session.isCurrentlyActive = false;
     session.lastUpdateTime = now;
   }
 }
 
+// Anti-reload protection cache
+const lastVisitTimes = {}; // key => timestamp
+const lastResumeTime = {}; // Debounce resumeTimeTracking calls
+const RESUME_DEBOUNCE_MS = 1000; // 1 second debounce
+
 function resumeTimeTracking(tabId, domain) {
   const now = Date.now();
+  const resumeKey = `${tabId}:${domain}`;
+  
+  // Debounce multiple rapid calls (from onActivated + onFocusChanged + onUpdated)
+  if (lastResumeTime[resumeKey] && (now - lastResumeTime[resumeKey] < RESUME_DEBOUNCE_MS)) {
+    console.log(`[Cribble] Debouncing resume call for tab ${tabId} on ${domain}`);
+    return;
+  }
+  lastResumeTime[resumeKey] = now;
+  
   if (activeTabData[tabId]) {
-    activeTabData[tabId].lastUpdateTime = now;
-    activeTabData[tabId].lastActiveStart = now;
-    activeTabData[tabId].isCurrentlyActive = true;
+    // Check if domain changed - if so, end old session and start new one
+    if (activeTabData[tabId].domain !== domain) {
+      console.log(`[Cribble] Domain changed for tab ${tabId}: ${activeTabData[tabId].domain} -> ${domain}`);
+      endSession(tabId);
+      startTimeTrackingWithContentScript(tabId, domain);
+    } else {
+      // Same domain - just resume (but ensure content script is there)
+      activeTabData[tabId].lastUpdateTime = now;
+      activeTabData[tabId].isCurrentlyActive = false; // Wait for real user activity
+      console.log(`[Cribble] Resumed tracking for tab ${tabId} on ${domain}`);
+      
+      // Ensure content script is injected (in case tab was reloaded)
+      chrome.scripting.executeScript({
+        target: { tabId: tabId },
+        files: ['content.js']
+      }).then(() => {
+        console.log(`[Cribble] Content script re-injected for resumed session on tab ${tabId}`);
+      }).catch(err => {
+        console.log(`[Cribble] Content script already present or injection failed for tab ${tabId}: ${err.message}`);
+      });
+    }
   } else {
-    startTimeTracking(tabId, domain);
+    // No existing session - start fresh with content script injection
+    console.log(`[Cribble] No existing session for tab ${tabId}, starting fresh tracking for ${domain}`);
+    startTimeTrackingWithContentScript(tabId, domain);
   }
 }
 
@@ -590,10 +992,8 @@ async function saveSessionToStorage(tabId) {
   const today = new Date().toISOString().split('T')[0];
   const now = Date.now();
   const sessionTotalTime = now - session.startTime;
-  let sessionActiveTime = session.activeTime;
-  if (session.isCurrentlyActive) {
-    sessionActiveTime += now - session.lastActiveStart;
-  }
+  const sessionActiveTime = session.activeTime; // Use accumulated active time
+  
   const data = await chrome.storage.local.get(['activeTimeTracking', 'timeTracking']);
   const activeTimeTracking = data.activeTimeTracking || {};
   const timeTracking = data.timeTracking || {};
@@ -605,57 +1005,70 @@ async function saveSessionToStorage(tabId) {
 }
 
 function handleUserActivity(tabId) {
-  if (activeTabData[tabId] && !activeTabData[tabId].isCurrentlyActive) {
+  if (activeTabData[tabId]) {
     const now = Date.now();
-    activeTabData[tabId].isCurrentlyActive = true;
-    activeTabData[tabId].lastActiveStart = now;
+    if (!activeTabData[tabId].isCurrentlyActive) {
+      activeTabData[tabId].isCurrentlyActive = true;
+      console.log(`[Cribble] User became active on tab ${tabId} (${activeTabData[tabId].domain})`);
+    }
+    // Update last active time regardless
+    activeTabData[tabId].lastUpdateTime = now;
+  } else {
+    console.log(`[Cribble] WARNING: Received activity for tab ${tabId} but no session exists!`);
   }
 }
 
 function handleUserIdle(tabId) {
   if (activeTabData[tabId] && activeTabData[tabId].isCurrentlyActive) {
     const now = Date.now();
-    activeTabData[tabId].activeTime += now - activeTabData[tabId].lastActiveStart;
     activeTabData[tabId].isCurrentlyActive = false;
+    activeTabData[tabId].lastUpdateTime = now;
+    console.log(`[Cribble] User went idle on tab ${tabId} (${activeTabData[tabId].domain})`);
   }
 }
 
-// Anti-reload protection cache
-const lastVisitTimes = {}; // key => timestamp
-
-// Batch upload tracking
-let batchUploadInterval = null;
-
-// Initialize extension when service worker starts
-function initializeExtension() {
-  console.log('[Cribble] Extension initializing...');
-  startRealtimeUpdates();
-  startBatchUpload();
-  registerAlarmListener();
-}
-
-// Start batch upload for telemetry
-function startBatchUpload() {
-  if (batchUploadInterval) clearInterval(batchUploadInterval);
+// STEP 5: Main initialization function - called AFTER state is loaded
+async function initializeExtension() {
+  console.log('[Cribble] ========== INITIALIZING EXTENSION ==========');
   
-  batchUploadInterval = setInterval(async () => {
-    if (pendingEvents.length === 0) return;
-    try {
-      const events = [...pendingEvents];
-      pendingEvents.length = 0; // clear early to avoid duplicate flush in case of success
-      await fetch(CRIBBLE_API_URL, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ events })
-      });
-    } catch (err) {
-      console.error('[Cribble] Failed to upload events:', err);
-      // Don't push events back to avoid infinite retry loops
+  try {
+    // Load extension state first
+    if (!isInitialized) {
+      console.log('[Cribble] Loading extension state...');
+      await initializeExtensionState();
     }
-  }, 30000);
+    
+    // Register alarm listener (always needed)
+    registerAlarmListener();
+    
+    // Start timers only if enabled
+    if (CRIBBLE_ENABLED) {
+      console.log('[Cribble] Extension is ENABLED - starting timers');
+      startTimers();
+    } else {
+      console.log('[Cribble] Extension is DISABLED - timers not started');
+    }
+    
+    console.log(`[Cribble] ========== INITIALIZATION COMPLETE: ${CRIBBLE_ENABLED ? 'ENABLED' : 'DISABLED'} ==========`);
+  } catch (error) {
+    console.error('[Cribble] INITIALIZATION FAILED:', error);
+  }
 }
 
-// Initialize when the service worker starts
-initializeExtension();
+// Legacy function for compatibility (now handled in startTimers)
+function startBatchUpload() {
+  console.log('[Cribble] startBatchUpload called - delegating to startTimers');
+  startTimers();
+}
+
+// STEP 6: Start initialization when service worker starts  
+console.log('[Cribble] Service worker starting...');
+// Only initialize if not a fresh install - onInstalled will handle fresh installs
+chrome.storage.local.get(['hasBeenInitialized'], (data) => {
+  if (data.hasBeenInitialized) {
+    console.log('[Cribble] Existing install detected - initializing normally');
+    initializeExtension();
+  } else {
+    console.log('[Cribble] Fresh install detected - waiting for onInstalled');
+  }
+});
