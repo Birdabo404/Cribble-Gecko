@@ -177,12 +177,72 @@ chrome.storage.local.get(['userId'], (res) => {
 let activeTabData = {};
 let realtimeInterval = null;
 let batchUploadInterval = null;
-let CRIBBLE_ENABLED = false; // Default to disabled
+let CRIBBLE_ENABLED = null; // FIX: Start as null (pending) instead of false to allow initialization
 let isInitialized = false;
 let lastTelemetryError = 0; // Track last telemetry error time
 
+// FIX: Track content script injection to prevent spam
+let injectedTabs = new Set(); // Track which tabs have content scripts
+
 // Storage operation mutex to prevent race conditions
 let storageOperationLock = false;
+
+// Anti-reload protection cache
+const lastVisitTimes = {}; // key => timestamp
+const lastResumeTime = {}; // Debounce resumeTimeTracking calls
+const RESUME_DEBOUNCE_MS = 1000; // 1 second debounce
+
+// FIX: Add memory management for cache objects to prevent unbounded growth
+const CACHE_CLEANUP_INTERVAL = 60 * 60 * 1000; // 1 hour
+const CACHE_MAX_AGE = 24 * 60 * 60 * 1000; // 24 hours
+const CACHE_MAX_SIZE = 1000; // Maximum entries per cache
+
+function cleanupCaches() {
+  const now = Date.now();
+  
+  // Clean up lastVisitTimes - remove entries older than 24 hours
+  Object.keys(lastVisitTimes).forEach(key => {
+    if (now - lastVisitTimes[key] > CACHE_MAX_AGE) {
+      delete lastVisitTimes[key];
+    }
+  });
+  
+  // Clean up lastResumeTime - remove entries older than 1 hour (debounce only needs recent entries)
+  Object.keys(lastResumeTime).forEach(key => {
+    if (now - lastResumeTime[key] > 60 * 60 * 1000) {
+      delete lastResumeTime[key];
+    }
+  });
+  
+  // If still too large, remove oldest entries
+  if (Object.keys(lastVisitTimes).length > CACHE_MAX_SIZE) {
+    const sortedEntries = Object.entries(lastVisitTimes).sort((a, b) => a[1] - b[1]);
+    const toRemove = sortedEntries.slice(0, sortedEntries.length - CACHE_MAX_SIZE);
+    toRemove.forEach(([key]) => delete lastVisitTimes[key]);
+  }
+  
+  if (Object.keys(lastResumeTime).length > CACHE_MAX_SIZE) {
+    const sortedEntries = Object.entries(lastResumeTime).sort((a, b) => a[1] - b[1]);
+    const toRemove = sortedEntries.slice(0, sortedEntries.length - CACHE_MAX_SIZE);
+    toRemove.forEach(([key]) => delete lastResumeTime[key]);
+  }
+  
+  console.log(`[Cribble] Cache cleanup: ${Object.keys(lastVisitTimes).length} visit entries, ${Object.keys(lastResumeTime).length} resume entries`);
+}
+
+// Start cache cleanup timer
+let cacheCleanupInterval = null;
+function startCacheCleanup() {
+  if (cacheCleanupInterval) clearInterval(cacheCleanupInterval);
+  cacheCleanupInterval = setInterval(cleanupCaches, CACHE_CLEANUP_INTERVAL);
+}
+
+function stopCacheCleanup() {
+  if (cacheCleanupInterval) {
+    clearInterval(cacheCleanupInterval);
+    cacheCleanupInterval = null;
+  }
+}
 
 // STEP 1: Initialize storage on install
 chrome.runtime.onInstalled.addListener((details) => {
@@ -270,6 +330,9 @@ function startTimers() {
     }
   }, 30000);
   console.log('[Cribble] Batch upload timer started');
+  
+  // FIX: Start cache cleanup timer
+  startCacheCleanup();
 }
 
 function stopTimers() {
@@ -286,6 +349,9 @@ function stopTimers() {
     batchUploadInterval = null;
     console.log('[Cribble] Batch upload timer stopped');
   }
+  
+  // FIX: Stop cache cleanup timer
+  stopCacheCleanup();
 }
 
 // Legacy function for compatibility
@@ -314,6 +380,13 @@ function initializeExtensionState() {
   });
 }
 
+// FIX: Helper function to check if tracking should be allowed
+function shouldAllowTracking() {
+  // Allow tracking if explicitly enabled OR if still initializing (null state)
+  // This prevents the race condition where tabs are switched before init completes
+  return CRIBBLE_ENABLED === true || (CRIBBLE_ENABLED === null && !isInitialized);
+}
+
 // STEP 3: Storage change listener - only for UI sync, not logic control
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes.cribbleEnabled && isInitialized) {
@@ -326,7 +399,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 
 // Enhanced tab tracking
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-  if (!CRIBBLE_ENABLED) return;
+  if (!shouldAllowTracking()) return; // FIX: Use permissive check during initialization
   if (changeInfo.status === 'complete' && tab.url) {
     const domain = getDomainFromUrl(tab.url);
     if (isAIDomain(domain)) {
@@ -340,7 +413,7 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 
 // Track when user switches tabs
 chrome.tabs.onActivated.addListener((activeInfo) => {
-  if (!CRIBBLE_ENABLED) return;
+  if (!shouldAllowTracking()) return; // FIX: Use permissive check during initialization
   
   console.log(`[Cribble] Tab activated: ${activeInfo.tabId}`);
   
@@ -381,7 +454,7 @@ chrome.tabs.onActivated.addListener((activeInfo) => {
 
 // Listen for window focus changes
 chrome.windows.onFocusChanged.addListener((windowId) => {
-  if (!CRIBBLE_ENABLED) return;
+  if (!shouldAllowTracking()) return; // FIX: Use permissive check during initialization
   if (windowId === chrome.windows.WINDOW_ID_NONE) {
     // User focused away from browser - pause all sessions
     Object.keys(activeTabData).forEach(tabId => {
@@ -451,7 +524,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return;
   }
   
-  if (!CRIBBLE_ENABLED) return;
+  // FIX: Allow message processing during initialization, but still respect explicit disable
+  if (CRIBBLE_ENABLED === false) return; // Only block if explicitly disabled, not during init
   
   if (message.type === 'USER_ACTIVITY' && sender.tab) {
     console.log(`[Cribble] Received USER_ACTIVITY from tab ${sender.tab.id}`);
@@ -499,31 +573,39 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 // Alarm listener for delayed visit scoring
 function handleVisitAlarm(alarm){
     if(!alarm.name.startsWith('visit-')) return;
-    const parts = alarm.name.split('-'); // ['visit', tabId, domain(with dots)]
+    const parts = alarm.name.split('-'); // ['visit', tabId, domain(with dashes)]
     if(parts.length < 3) return;
     const tabId = parseInt(parts[1]);
-    const domain = parts.slice(2).join('-');
+    // FIX: Convert dashed domain back to dotted format for proper matching
+    // The alarm name format is 'visit-{tabId}-{domain-with-dashes}' 
+    const domain = parts.slice(2).join('-').replace(/-/g, '.'); // Convert dashes back to dots
     chrome.tabs.get(tabId, (tab)=>{
         if(!tab || !tab.url || getDomainFromUrl(tab.url)!==domain) return; // user navigated away
         const today = new Date().toISOString().split('T')[0];
         const key = `${today}:${domain}`;
         if(lastVisitTimes[key] && Date.now()-lastVisitTimes[key] < VISIT_DEBOUNCE_MS) return;
         
-        // Prevent concurrent storage operations
+        // FIX: Add proper mutex protection to prevent race conditions with saveCurrentProgress
         if (storageOperationLock) {
             console.log('[Cribble] Storage operation in progress, skipping visit scoring');
             return;
         }
+        storageOperationLock = true;
         
         chrome.storage.local.get(['dailyStats','userStats'], (data)=>{
-            const dailyStats=data.dailyStats||{};
-            const userStats=data.userStats||{ totalVisits:0,totalScore:0,streak:1,rank:'Novice' };
-            if(!dailyStats[today]) dailyStats[today] = {};
-            dailyStats[today][domain] = (dailyStats[today][domain]||0)+1;
-            userStats.totalVisits = (userStats.totalVisits||0)+1;
-            applyVisitScoring(domain,today,userStats,dailyStats);
-            lastVisitTimes[key]=Date.now();
-            chrome.storage.local.set({dailyStats,userStats});
+            try {
+                const dailyStats=data.dailyStats||{};
+                const userStats=data.userStats||{ totalVisits:0,totalScore:0,streak:1,rank:'Novice' };
+                if(!dailyStats[today]) dailyStats[today] = {};
+                dailyStats[today][domain] = (dailyStats[today][domain]||0)+1;
+                userStats.totalVisits = (userStats.totalVisits||0)+1;
+                applyVisitScoring(domain,today,userStats,dailyStats);
+                lastVisitTimes[key]=Date.now();
+                chrome.storage.local.set({dailyStats,userStats});
+            } finally {
+                // Always release the lock, even if an error occurs
+                storageOperationLock = false;
+            }
         });
     });
 }
@@ -856,7 +938,9 @@ function trackAIVisit(domain, tabId) {
     // schedule alarm to check after MIN_ONPAGE_MS
     try {
       if (chrome.alarms) {
-        chrome.alarms.create(`visit-${tabId}-${domain}`, { when: Date.now() + MIN_ONPAGE_MS });
+        // FIX: Replace dots with dashes in domain for consistent alarm name parsing
+        const alarmDomain = domain.replace(/\./g, '-');
+        chrome.alarms.create(`visit-${tabId}-${alarmDomain}`, { when: Date.now() + MIN_ONPAGE_MS });
       }
     } catch (error) {
       console.error('[Cribble] Error creating alarm:', error);
@@ -867,12 +951,27 @@ function trackAIVisit(domain, tabId) {
 }
 
 function startTimeTrackingWithContentScript(tabId, domain) {
+  // FIX: Check if content script is already injected to prevent spam
+  if (injectedTabs.has(tabId)) {
+    console.log(`[Cribble] Content script already injected for tab ${tabId}, starting tracking directly`);
+    startTimeTracking(tabId, domain);
+    
+    // Send activation message since content script should be ready
+    setTimeout(() => {
+      chrome.tabs.sendMessage(tabId, { type: 'TAB_ACTIVATED' }).catch(() => {
+        console.log(`[Cribble] Could not send activation message to tab ${tabId}`);
+      });
+    }, 100);
+    return;
+  }
+  
   // First inject content script, then start tracking
   chrome.scripting.executeScript({
     target: { tabId: tabId },
     files: ['content.js']
   }).then(() => {
     console.log(`[Cribble] Content script injected for new visit to ${domain} on tab ${tabId}`);
+    injectedTabs.add(tabId); // Track successful injection
     startTimeTracking(tabId, domain);
     
     // Send activation message after a short delay to ensure content script is ready
@@ -893,6 +992,7 @@ function startTimeTrackingWithContentScript(tabId, domain) {
         files: ['content.js']
       }).then(() => {
         console.log(`[Cribble] Retry injection successful for tab ${tabId}`);
+        injectedTabs.add(tabId); // Track successful retry injection
         // Send activation message
         setTimeout(() => {
           chrome.tabs.sendMessage(tabId, { type: 'TAB_ACTIVATED' }).catch(() => {});
@@ -933,11 +1033,6 @@ function pauseTimeTracking(tabId) {
   }
 }
 
-// Anti-reload protection cache
-const lastVisitTimes = {}; // key => timestamp
-const lastResumeTime = {}; // Debounce resumeTimeTracking calls
-const RESUME_DEBOUNCE_MS = 1000; // 1 second debounce
-
 function resumeTimeTracking(tabId, domain) {
   const now = Date.now();
   const resumeKey = `${tabId}:${domain}`;
@@ -961,15 +1056,21 @@ function resumeTimeTracking(tabId, domain) {
       activeTabData[tabId].isCurrentlyActive = false; // Wait for real user activity
       console.log(`[Cribble] Resumed tracking for tab ${tabId} on ${domain}`);
       
-      // Ensure content script is injected (in case tab was reloaded)
-      chrome.scripting.executeScript({
-        target: { tabId: tabId },
-        files: ['content.js']
-      }).then(() => {
-        console.log(`[Cribble] Content script re-injected for resumed session on tab ${tabId}`);
-      }).catch(err => {
-        console.log(`[Cribble] Content script already present or injection failed for tab ${tabId}: ${err.message}`);
-      });
+      // FIX: Only re-inject if not already tracked to prevent spam
+      if (!injectedTabs.has(tabId)) {
+        // Ensure content script is injected (in case tab was reloaded)
+        chrome.scripting.executeScript({
+          target: { tabId: tabId },
+          files: ['content.js']
+        }).then(() => {
+          console.log(`[Cribble] Content script re-injected for resumed session on tab ${tabId}`);
+          injectedTabs.add(tabId); // Track successful injection
+        }).catch(err => {
+          console.log(`[Cribble] Content script already present or injection failed for tab ${tabId}: ${err.message}`);
+        });
+      } else {
+        console.log(`[Cribble] Content script already present for tab ${tabId}, skipping re-injection`);
+      }
     }
   } else {
     // No existing session - start fresh with content script injection
@@ -982,9 +1083,19 @@ function endSession(tabId) {
   if (activeTabData[tabId]) {
     saveSessionToStorage(tabId).then(() => {
       delete activeTabData[tabId];
+      // FIX: Clean up injection tracking when session ends
+      injectedTabs.delete(tabId);
     });
   }
 }
+
+// FIX: Clean up injection tracking when tabs are closed
+chrome.tabs.onRemoved.addListener((tabId) => {
+  injectedTabs.delete(tabId);
+  if (activeTabData[tabId]) {
+    endSession(tabId);
+  }
+});
 
 async function saveSessionToStorage(tabId) {
   const session = activeTabData[tabId];
@@ -992,7 +1103,15 @@ async function saveSessionToStorage(tabId) {
   const today = new Date().toISOString().split('T')[0];
   const now = Date.now();
   const sessionTotalTime = now - session.startTime;
-  const sessionActiveTime = session.activeTime; // Use accumulated active time
+  
+  // FIX: Calculate actual accumulated active time instead of using session.activeTime (always 0)
+  // This should match the logic used in saveCurrentProgress for consistency
+  let sessionActiveTime = 0;
+  if (session.isCurrentlyActive && isAIDomain(session.domain)) {
+    // Only count time since last update if currently active
+    const timeSinceLastUpdate = Math.min(now - session.lastUpdateTime, 5000);
+    sessionActiveTime = timeSinceLastUpdate;
+  }
   
   const data = await chrome.storage.local.get(['activeTimeTracking', 'timeTracking']);
   const activeTimeTracking = data.activeTimeTracking || {};
@@ -1063,11 +1182,20 @@ function startBatchUpload() {
 
 // STEP 6: Start initialization when service worker starts  
 console.log('[Cribble] Service worker starting...');
-// Only initialize if not a fresh install - onInstalled will handle fresh installs
+
+// FIX: Start initialization immediately to prevent race conditions
+// Try to initialize right away, then check storage for confirmation
+initializeExtension().catch(error => {
+  console.error('[Cribble] Immediate initialization failed:', error);
+});
+
+// Also check storage as backup (original logic)
 chrome.storage.local.get(['hasBeenInitialized'], (data) => {
   if (data.hasBeenInitialized) {
-    console.log('[Cribble] Existing install detected - initializing normally');
-    initializeExtension();
+    console.log('[Cribble] Existing install detected - ensuring initialization is complete');
+    if (!isInitialized) {
+      initializeExtension();
+    }
   } else {
     console.log('[Cribble] Fresh install detected - waiting for onInstalled');
   }
