@@ -1,0 +1,19 @@
+# macOS
+.DS_Store
+
+# Extension preview/dev artifacts
+.preview-shots/
+preview-handshake.html
+vendor-build/.profile-mask/
+vendor-build/.profile-shots/
+
+# Build artifacts
+dist/
+
+# Dependencies
+node_modules/
+
+# Env files
+.env
+.env.local
+.env.*.local

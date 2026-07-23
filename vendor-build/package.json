@@ -1,0 +1,16 @@
+{
+  "name": "cribble-extension-vendor-build",
+  "private": true,
+  "description": "Dev-only toolbox: regenerates vendor/paper-shaders.js and icons/hive-liquid-mask.png, and drives the popup preview harness for screenshots. Never shipped.",
+  "type": "commonjs",
+  "scripts": {
+    "build": "sh build.sh",
+    "mask": "node gen-mask.js",
+    "shots": "node preview-shots.js"
+  },
+  "dependencies": {
+    "@paper-design/shaders": "^0.0.77",
+    "esbuild": "^0.28.1",
+    "puppeteer-core": "^25.3.0"
+  }
+}

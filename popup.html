@@ -1,623 +1,358 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Cribble</title>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <style>
-    * {
-      margin: 0;
-      padding: 0;
-      box-sizing: border-box;
-    }
-
-    body {
-      border-radius: 20px;
-      width: 340px;
-      min-height: 250px;
-      font-family: 'IBM Plex Mono', monospace;
-      background: 
-        radial-gradient(circle at 50% 0%, rgba(0,255,128,0.08) 0%, rgba(0,0,0,0.3) 60%),
-        radial-gradient(circle at 50% 100%, rgba(255,0,128,0.06) 0%, rgba(0,0,0,0.3) 60%),
-        #1a1a1a;
-      color: #e0e0e0;
-      outline: none;
-      overflow: hidden;
-      position: relative;
-      border: 1px solid rgba(255,255,255,0.1);
-    }
-
-    /* Enhanced CRT scan lines - like an old TV */
-    body::before {
-      content: "";
-      position: absolute;
-      inset: 0;
-      pointer-events: none;
-      background: repeating-linear-gradient(
-        0deg,
-        transparent 0px,
-        transparent 1px,
-        rgba(0,255,128,0.03) 1px,
-        rgba(0,255,128,0.03) 2px,
-        transparent 2px,
-        transparent 3px
-      );
-      z-index: 1000;
-      mix-blend-mode: screen;
-      opacity: 0.8;
-      animation: scanlines 2s linear infinite;
-    }
-
-    @keyframes scanlines {
-      0% { transform: translateY(0px); }
-      100% { transform: translateY(3px); }
-    }
-
-    /* CRT screen curvature and additional effects */
-    body::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      pointer-events: none;
-      background: 
-        /* TV grain noise */
-        radial-gradient(circle at 25% 25%, rgba(255,255,255,0.02) 1px, transparent 1px),
-        radial-gradient(circle at 75% 75%, rgba(0,255,128,0.02) 1px, transparent 1px),
-        /* Horizontal retrace lines */
-        repeating-linear-gradient(
-          90deg,
-          transparent 0px,
-          transparent 100px,
-          rgba(0,255,128,0.01) 100px,
-          rgba(0,255,128,0.01) 101px,
-          transparent 101px,
-          transparent 200px
-        );
-      background-size: 3px 3px, 5px 5px, 100% 100%;
-      opacity: 0.4;
-      z-index: 999;
-      animation: tv-flicker 0.15s infinite linear alternate;
-    }
-
-    @keyframes tv-flicker {
-      0% { opacity: 0.4; }
-      100% { opacity: 0.42; }
-    }
-
-    .container {
-      display: flex;
-      flex-direction: column;
-      position: relative;
-      z-index: 10;
-    }
-
-    /* Refined glassmorphism cards */
-    .glass-card {
-      background: rgba(255, 255, 255, 0.06);
-      backdrop-filter: blur(20px);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      border-radius: 16px;
-      margin: 12px;
-      padding: 16px;
-      position: relative;
-      overflow: hidden;
-      box-shadow: 
-        0 8px 32px rgba(0,0,0,0.3),
-        inset 0 1px 0 rgba(255,255,255,0.1);
-    }
-
-    /* Subtle top highlight */
-    .glass-card::before {
-      content: '';
-      position: absolute;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: 1px;
-      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.2), transparent);
-    }
-
-    /* Header Card */
-    .header-card {
-      margin-bottom: 8px;
-    }
-
-    .site-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 12px;
-    }
-
-
-
-    .site-name {
-      font-size: 12px;
-      font-weight: 600;
-      color: #00ff80;
-      text-transform: uppercase;
-      letter-spacing: 1px;
-      text-shadow: 0 0 8px rgba(0,255,128,0.4);
-    }
-
-    .live-status {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 10px;
-      color: rgba(255,255,255,0.7);
-      font-weight: 500;
-    }
-
-    .status-dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: #00ff80;
-      box-shadow: 0 0 8px rgba(0,255,128,0.6);
-      animation: breathe 2s ease-in-out infinite;
-    }
-
-    .status-dot.inactive {
-      background: #ff6b6b;
-      box-shadow: 0 0 8px rgba(255,107,107,0.6);
-      animation: none;
-    }
-
-    @keyframes breathe {
-      0%, 100% { transform: scale(1); opacity: 1; }
-      50% { transform: scale(1.2); opacity: 0.8; }
-    }
-
-    .rank-section {
-      text-align: center;
-      margin: 8px 0;
-    }
-
-    .rank-container {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      margin-bottom: 8px;
-    }
-
-
-
-    .global-rank {
-      font-size: 12px;
-      font-weight: 600;
-      color: #ffd700;
-      letter-spacing: 0.5px;
-      text-shadow: 0 0 8px rgba(255,215,0,0.6);
-    }
-
-    /* Enhanced but minimal score display */
-    .score-box {
-      margin: 8px auto;
-      padding: 12px 20px;
-      background: 
-        radial-gradient(ellipse at center, rgba(0,255,128,0.15) 0%, rgba(0,255,128,0.03) 70%, transparent 100%);
-      border: 1px solid rgba(0,255,128,0.3);
-      border-radius: 12px;
-      box-shadow: 
-        0 0 20px rgba(0,255,128,0.2),
-        inset 0 1px 0 rgba(0,255,128,0.2);
-      display: inline-block;
-      position: relative;
-    }
-
-    .score-display {
-      font-size: 36px;
-      font-family: 'Courier New', monospace;
-      font-weight: 400;
-      color: #00ff80;
-      text-shadow: 0 0 12px rgba(0,255,128,0.6);
-      position: relative;
-      letter-spacing: -0.5px;
-      font-variant-numeric: tabular-nums;
-      animation: glitch-text 8s infinite linear;
-    }
-
-    /* Very subtle glitch effect for score text */
-    @keyframes glitch-text {
-      0%, 97%, 100% {
-        transform: translate(0);
-        filter: hue-rotate(0deg);
-      }
-      97.5% {
-        transform: translate(-0.5px, 0);
-        filter: hue-rotate(15deg);
-      }
-      98% {
-        transform: translate(0.5px, 0);
-        filter: hue-rotate(-15deg);
-      }
-      98.5% {
-        transform: translate(0, -0.5px);
-        filter: hue-rotate(10deg);
-      }
-    }
-
-    /* Very subtle RGB split effect */
-    .score-display::before,
-    .score-display::after {
-      content: attr(data-text);
-      position: absolute;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
-      opacity: 0;
-      pointer-events: none;
-    }
-
-    .score-display::before {
-      color: #ff0040;
-      animation: glitch-red 8s infinite linear;
-      z-index: -1;
-    }
-
-    .score-display::after {
-      color: #00ffff;
-      animation: glitch-blue 8s infinite linear;
-      z-index: -2;
-    }
-
-    @keyframes glitch-red {
-      0%, 97%, 100% {
-        transform: translate(0);
-        opacity: 0;
-      }
-      97.5%, 98.5% {
-        transform: translate(-0.5px, 0);
-        opacity: 0.15;
-      }
-    }
-
-    @keyframes glitch-blue {
-      0%, 97%, 100% {
-        transform: translate(0);
-        opacity: 0;
-      }
-      98%, 99% {
-        transform: translate(0.5px, 0);
-        opacity: 0.15;
-      }
-    }
-
-    .additional-info {
-      margin-top: 8px;
-      font-size: 9px;
-      text-align: center;
-      color: rgba(255,255,255,0.6);
-      text-transform: uppercase;
-      letter-spacing: 1px;
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .multiplier-badge {
-      background: rgba(0,255,128,0.1);
-      border: 1px solid rgba(0,255,128,0.3);
-      padding: 2px 6px;
-      border-radius: 4px;
-      color: #00ff80;
-      font-weight: 600;
-    }
-
-    .multiplier-badge.none {
-      background: rgba(255,255,255,0.05);
-      border-color: rgba(255,255,255,0.2);
-      color: rgba(255,255,255,0.5);
-    }
-
-    .tier-badge {
-      background: rgba(255,215,0,0.1);
-      border: 1px solid rgba(255,215,0,0.3);
-      padding: 2px 6px;
-      border-radius: 4px;
-      color: #ffd700;
-      font-weight: 600;
-    }
-
-    .divider {
-      color: rgba(255,255,255,0.3);
-      font-weight: normal;
-    }
-
-    /* Stats Section */
-    .stats-section {
-      margin-bottom: 8px;
-    }
-
-    .stats-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 12px;
-    }
-
-    .stat-item {
-      text-align: center;
-      padding: 8px;
-      background: rgba(255,255,255,0.04);
-      border: 1px solid rgba(255,255,255,0.08);
-      border-radius: 8px;
-      backdrop-filter: blur(10px);
-    }
-
-    .stat-label {
-      font-size: 9px;
-      opacity: 0.6;
-      margin-bottom: 4px;
-      text-transform: uppercase;
-      letter-spacing: 1px;
-      font-weight: 500;
-    }
-
-    .stat-value {
-      font-size: 16px;
-      font-weight: 600;
-      color: #ffffff;
-      text-shadow: 0 0 8px rgba(255,255,255,0.3);
-      font-family: 'Courier New', monospace;
-      font-variant-numeric: tabular-nums;
-      letter-spacing: -0.5px;
-    }
-
-    .stat-value.total {
-      color: #ffd700;
-      text-shadow: 0 0 8px rgba(255,215,0,0.4);
-    }
-
-    .stat-value.efficiency.eff-good {
-      color: #00ff80 !important;
-      text-shadow: 0 0 8px rgba(0,255,128,0.4) !important;
-    }
-    .stat-value.efficiency.eff-ok {
-      color: #ffd700 !important;
-      text-shadow: 0 0 8px rgba(255,215,0,0.4) !important;
-    }
-    .stat-value.efficiency.eff-bad {
-      color: #ff6b6b !important;
-      text-shadow: 0 0 8px rgba(255,107,107,0.4) !important;
-    }
-
-    .live-indicator {
-      display: inline-block;
-      width: 4px;
-      height: 4px;
-      background: #00ff80;
-      border-radius: 50%;
-      margin-left: 4px;
-      box-shadow: 0 0 6px rgba(0,255,128,0.6);
-      animation: pulse 1.5s infinite;
-    }
-
-    @keyframes pulse {
-      0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.6; transform: scale(1.2); }
-    }
-
-    /* Refined toggle styling */
-    .toggle-card {
-      text-align: center;
-    }
-
-    .toggle-section {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 10px;
-    }
-
-    .toggle-info h3 {
-      font-size: 11px;
-      font-weight: 600;
-      color: rgba(255,255,255,0.8);
-      text-transform: uppercase;
-      letter-spacing: 1px;
-    }
-
-    /* iOS 16 style switch */
-    .switch {
-      position: relative;
-      display: inline-block;
-      width: 51px;
-      height: 31px;
-    }
-
-    .switch input {
-      opacity: 0;
-      width: 0;
-      height: 0;
-    }
-
-    .slider {
-      position: absolute;
-      cursor: pointer;
-      top: 0;
-      left: 0;
-      right: 0;
-      bottom: 0;
-      background: #39393d;
-      transition: .4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
-      border-radius: 31px;
-      border: none;
-      box-shadow: 
-        inset 0 0 0 2px rgba(255,255,255,0.1),
-        0 3px 8px rgba(0,0,0,0.15),
-        0 3px 1px rgba(0,0,0,0.06);
-    }
-
-    .slider:before {
-      position: absolute;
-      content: "";
-      height: 27px;
-      width: 27px;
-      left: 2px;
-      bottom: 2px;
-      background: #ffffff;
-      transition: .4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
-      border-radius: 50%;
-      box-shadow: 
-        0 3px 8px rgba(0,0,0,0.15),
-        0 3px 1px rgba(0,0,0,0.06);
-    }
-
-    input:checked + .slider {
-      background: #34c759;
-      box-shadow: 
-        inset 0 0 0 2px rgba(255,255,255,0.15),
-        0 3px 8px rgba(0,0,0,0.15),
-        0 3px 1px rgba(0,0,0,0.06);
-    }
-
-    input:checked + .slider:before {
-      transform: translateX(20px);
-      box-shadow: 
-        0 3px 8px rgba(0,0,0,0.15),
-        0 3px 1px rgba(0,0,0,0.06);
-    }
-
-    /* Hover effects */
-    .slider:hover {
-      box-shadow: 
-        inset 0 0 0 2px rgba(255,255,255,0.15),
-        0 6px 20px rgba(0,0,0,0.15),
-        0 6px 6px rgba(0,0,0,0.1);
-    }
-
-    input:checked + .slider:hover {
-      box-shadow: 
-        inset 0 0 0 2px rgba(255,255,255,0.2),
-        0 6px 20px rgba(52,199,89,0.4),
-        0 6px 6px rgba(0,0,0,0.1);
-    }
-
-    /* Refined disabled overlay */
-    .disabled-overlay {
-      position: absolute;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
-      background: rgba(0,0,0,0.7);
-      backdrop-filter: blur(8px);
-      border-radius: 20px;
-      z-index: 500;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-direction: column;
-      gap: 8px;
-      pointer-events: none;
-      border: 1px solid rgba(255,255,255,0.1);
-    }
-
-    .disabled-text {
-      color: #ff6b6b;
-      font-size: 16px;
-      font-weight: 600;
-      text-shadow: 0 0 12px rgba(255,107,107,0.6);
-    }
-
-    .disabled-subtitle {
-      color: rgba(255,255,255,0.6);
-      font-size: 10px;
-      text-transform: uppercase;
-      letter-spacing: 1px;
-    }
-
-    /* Refined flicker animation */
-    .flicker {
-      animation: subtle-flicker 0.3s ease-in-out 2;
-    }
-
-    @keyframes subtle-flicker {
-      0%, 100% { 
-        opacity: 1; 
-        text-shadow: 0 0 12px rgba(0,255,128,0.6);
-      }
-      50% { 
-        opacity: 0.7; 
-        text-shadow: 0 0 20px rgba(0,255,128,0.8);
-      }
-    }
-  </style>
+  <link rel="stylesheet" href="popup.css" />
 </head>
 <body>
-  <div class="container">
-    <!-- Header Card -->
-    <div class="header-card glass-card">
-      <div class="site-header">
-        <div class="site-name">🧠 Cribble Engine</div>
-        <div class="live-status">
-          <span class="status-dot active" id="statusDot"></span>
-          <span id="statusText">Active</span>
-        </div>
-      </div>
 
-      <div class="rank-section">
-        <div class="rank-container">
-                     <div class="global-rank" id="globalRank">🏆 Rank #-- / --</div>
-        </div>
-        <div class="score-box">
-          <span class="score-display" id="activityScore">0</span>
-        </div>
-        <div class="additional-info">
-          <span id="multiplierText" class="multiplier-badge none">Multiplier: 1x</span>
-          <span class="divider">•</span>
-                     <span id="subStatusText" class="tier-badge">Tier: DEV</span>
-        </div>
-      </div>
+  <!-- BOOT INTRO — liquid-metal hive splash (first run only, click to skip) -->
+  <div id="introOverlay" class="intro-overlay" hidden>
+    <div id="introShader" class="intro-shader" aria-hidden="true"></div>
+    <div class="intro-lockup">
+      <div class="intro-wordmark">cribble<span>.</span></div>
+      <div class="intro-tag">counts the tools · never the words</div>
     </div>
+    <div class="intro-progress" aria-hidden="true"><span></span></div>
+  </div>
 
-    <!-- Stats Section -->
-    <div class="stats-section glass-card">
-      <div class="stats-grid">
-        <div class="stat-item">
-          <div class="stat-label">Visits</div>
-          <div class="stat-value" id="todayVisits">0</div>
+  <!-- TOP BAR -->
+  <header class="topbar">
+    <div class="brand">
+      <span class="wordmark">cribble<span class="tld">.</span></span>
+      <span id="statusPill" class="status-pill setup">
+        <span class="dot"></span>
+        <span id="statusPillText">Setup</span>
+      </span>
+    </div>
+    <div class="topbar-right">
+      <button id="themeBtn" class="icon-btn" type="button" aria-label="Toggle theme">
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+        </svg>
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="4"/>
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+        </svg>
+      </button>
+      <button id="settingsBtn" class="icon-btn" type="button" aria-label="Settings" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- WIZARD PROGRESS (onboarding only) -->
+  <div id="wizardProgress" class="wizard-progress" hidden>
+    <span data-step="welcome"></span>
+    <span data-step="privacy"></span>
+    <span data-step="link"></span>
+  </div>
+
+  <main class="stage">
+
+    <!-- ══════════════════ SCREEN 1: WELCOME ══════════════════ -->
+    <section class="screen active" data-screen="welcome">
+      <div class="hero">
+        <div class="kicker">The AI usage leaderboard</div>
+        <h1 class="title">Your AI grind,<br/>scored daily.</h1>
+        <p class="subtitle">
+          Cribble counts <b>which AI tools you use</b> and for how long,
+          then ranks you against everyone else.
+        </p>
+      </div>
+
+      <ul class="feature-list">
+        <li>
+          <span class="feature-index">01</span>
+          <div class="text">
+            Auto-detects 40+ AI tools
+            <small>ChatGPT, Claude, Gemini, Cursor, Perplexity &amp; more</small>
+          </div>
+        </li>
+        <li>
+          <span class="feature-index">02</span>
+          <div class="text">
+            Every session earns points
+            <small>Active time and visits add up, day after day</small>
+          </div>
+        </li>
+        <li>
+          <span class="feature-index">03</span>
+          <div class="text">
+            Private by design
+            <small>Domains and duration only — never your prompts</small>
+          </div>
+        </li>
+      </ul>
+
+      <div class="btn-row">
+        <button class="btn primary" data-go="privacy" type="button">Get started</button>
+      </div>
+    </section>
+
+    <!-- ══════════════════ SCREEN 2: PRIVACY / THE WIRE ══════════════════ -->
+    <section class="screen" data-screen="privacy">
+      <div class="kicker">Privacy — watch the wire</div>
+      <h1 class="title">We count.<br/>We can't read.</h1>
+      <p class="subtitle">
+        Below is a live model of this extension. Your words die at the
+        membrane — only <b>which tool</b> and <b>for how long</b> get through.
+      </p>
+
+      <!-- WIRE STAGE — canvas scene: chat page ⇄ membrane ⇄ cribble server.
+           Prompt scribbles shatter at the membrane; only domain+seconds
+           packets pass. Driven from popup.js (privacyWire module). -->
+      <div id="wireStage" class="wire-stage">
+        <canvas id="wireCanvas" width="320" height="118" aria-hidden="true"></canvas>
+        <div class="wire-endpoints" aria-hidden="true">
+          <span>your chat</span>
+          <span>this extension</span>
+          <span>cribble.dev</span>
         </div>
-        <div class="stat-item">
-          <div class="stat-label">Active Time</div>
-          <div class="stat-value active" id="activeTime">0s<span class="live-indicator"></span></div>
-        </div>
-        <div class="stat-item">
-          <div class="stat-label">Total Time</div>
-          <div class="stat-value total" id="totalTime">0s</div>
-        </div>
-        <div class="stat-item">
-          <div class="stat-label">Efficiency</div>
-          <div class="stat-value efficiency" id="efficiency">0%</div>
+        <div class="wire-log">
+          <span id="wireLogText">watching the wire…</span>
         </div>
       </div>
-    </div>
 
-    <!-- Toggle Card -->
-    <div class="toggle-card glass-card">
-      <div class="toggle-section">
-        <div class="toggle-info">
-          <h3 id="toggleStatus">AI Tracking is ON</h3>
+      <!-- PAYLOAD INSPECTOR — the real sync event, typed field by field.
+           Mirrors lib/sync-queue.js queueEvent(): these six fields are the
+           entire event object. Nothing else exists to send. -->
+      <div class="payload-block">
+        <div class="payload-head">
+          <span class="name">The entire payload</span>
+          <span class="side">POST /api/extension/sync</span>
         </div>
-        <label class="switch">
-          <input type="checkbox" id="extensionToggle" checked>
-          <span class="slider"></span>
-        </label>
+        <pre id="payloadCode" class="payload-code"><code></code></pre>
+        <div class="payload-foot">
+          Six fields, batched with a device ID. There is no field for your
+          prompt, the reply, page text, files or full URLs — the code that
+          could read them was never written.
+        </div>
       </div>
-    </div>
 
-    <!-- Disabled Overlay -->
-    <div class="disabled-overlay" id="disabledOverlay" style="display: none;">
-      <div class="disabled-text">Extension is OFF</div>
-      <div class="disabled-subtitle">Toggle to start tracking</div>
+      <div class="privacy-cols">
+        <div class="privacy-group good">
+          <div class="heading">On the wire</div>
+          <ul>
+            <li><span class="mark">+</span><span class="txt">Tool domain — <i>claude.ai</i>, not <i>/chat/…</i></span></li>
+            <li><span class="mark">+</span><span class="txt">Active seconds vs idle</span></li>
+            <li><span class="mark">+</span><span class="txt">Visits per tool per day</span></li>
+            <li><span class="mark">+</span><span class="txt">Points + sync timestamps</span></li>
+          </ul>
+        </div>
+        <div class="privacy-group bad">
+          <div class="heading">Never leaves the page</div>
+          <ul>
+            <li><span class="mark">×</span><span class="txt">Prompts &amp; model replies</span></li>
+            <li><span class="mark">×</span><span class="txt">Chat history, files, images</span></li>
+            <li><span class="mark">×</span><span class="txt">Keystrokes — they only nudge an idle timer</span></li>
+            <li><span class="mark">×</span><span class="txt">Clipboard, page content</span></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="btn-row">
+        <button id="privacyBackBtn" class="btn ghost" data-go="welcome" type="button">Back</button>
+        <button id="privacyNextBtn" class="btn primary" data-go="link" type="button">I understand</button>
+      </div>
+    </section>
+
+    <!-- ══════════════════ SCREEN 3: LINK DEVICE ══════════════════ -->
+    <section class="screen" data-screen="link">
+      <div class="kicker">Last step</div>
+      <h1 class="title">Link your account.</h1>
+      <p class="subtitle">One click connects this device to your profile.</p>
+
+      <!-- HANDSHAKE STAGE — live canvas scene: device orb ⇄ dashboard node -->
+      <div id="handshakeStage" class="handshake-stage">
+        <canvas id="handshakeCanvas" width="320" height="84" aria-hidden="true"></canvas>
+        <div class="handshake-endpoints" aria-hidden="true">
+          <span>this device</span>
+          <span id="handshakeHost">cribble.dev</span>
+        </div>
+        <div class="handshake-log">
+          <span id="handshakeLogText">initializing…</span>
+        </div>
+      </div>
+
+      <ol class="steps">
+        <li><span>Hit <b>Open dashboard</b> below.</span></li>
+        <li><span>Sign in or create your account.</span></li>
+        <li><span>The link confirms automatically.</span></li>
+      </ol>
+
+      <div class="device-block">
+        <div class="label">Device ID</div>
+        <div class="row">
+          <div id="onboardDeviceId" class="device-id">generating…</div>
+          <button id="onboardCopyBtn" class="copy-btn" type="button">Copy</button>
+        </div>
+      </div>
+
+      <div class="btn-row">
+        <button class="btn ghost" data-go="privacy" type="button">Back</button>
+        <button id="openDashboardOnboard" class="btn primary" type="button">Open dashboard</button>
+      </div>
+    </section>
+
+    <!-- ══════════════════ SCREEN 4: DONE SPLASH ══════════════════ -->
+    <section class="screen" data-screen="done">
+      <div class="splash">
+        <div class="splash-badge">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+        </div>
+        <div class="splash-title">You're in.</div>
+        <div class="splash-sub">Cribble is now counting your AI activity.<br/>Every session earns points.</div>
+      </div>
+    </section>
+
+    <!-- ══════════════════ SCREEN 5: LIVE DASHBOARD ══════════════════ -->
+    <section class="screen" data-screen="live">
+
+      <!-- shown instead of the dashboard when the device link was lost -->
+      <div id="relinkCard" class="relink-card" hidden>
+        <h3 id="relinkTitle">Device not linked.</h3>
+        <p id="relinkBody">Reconnect this device to keep earning points and holding your rank.</p>
+        <button id="relinkBtn" class="btn primary" type="button">Link device</button>
+      </div>
+
+      <div id="liveContent">
+
+        <!-- TODAY — the interface -->
+        <div class="today-block">
+          <div class="today-label">Today</div>
+          <div class="today-score">
+            <span id="todayXp">0</span>
+            <span class="unit">pts</span>
+          </div>
+          <div class="level-line">
+            <span class="rank" id="rankTitle">Prompt Rookie</span>
+            <span class="lv">Lv <span id="levelNum">1</span></span>
+          </div>
+          <div class="xp-bar"><div id="xpBarFill" class="fill"></div></div>
+          <div id="xpCaption" class="xp-caption"><b>0</b> pts to Lv 2</div>
+        </div>
+
+        <!-- STAT STRIP -->
+        <div class="stat-strip">
+          <div class="stat">
+            <div id="streakValue" class="stat-value">0d</div>
+            <div class="stat-label">Streak</div>
+          </div>
+          <div class="stat">
+            <div id="activeTimeValue" class="stat-value">0m</div>
+            <div class="stat-label">Active</div>
+          </div>
+          <div class="stat">
+            <div id="totalXp" class="stat-value">0</div>
+            <div class="stat-label">All-time</div>
+          </div>
+          <div class="stat">
+            <div id="totalVisits" class="stat-value">0</div>
+            <div class="stat-label">Visits</div>
+          </div>
+        </div>
+
+        <!-- TODAY'S TOOLS -->
+        <div class="section-head">
+          <span class="name">Today's tools</span>
+          <span id="toolsCount" class="side"></span>
+        </div>
+        <div id="toolsList"></div>
+        <div id="toolsEmpty" class="tools-empty">
+          No AI activity yet today. Open ChatGPT, Claude or Cursor to start earning.
+        </div>
+
+        <!-- SYNC -->
+        <div class="sync-row">
+          <div class="sync-info">
+            <div class="sync-state" id="syncStateText">Synced</div>
+            <div id="syncDetail" class="sync-detail">last sync —</div>
+          </div>
+          <button id="syncBtn" class="sync-btn" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/>
+            </svg>
+            <span id="syncBtnText">Sync</span>
+          </button>
+        </div>
+
+        <!-- LEADERBOARD LINK -->
+        <button id="openDashboardLive" class="link-row" type="button">
+          View leaderboard
+          <span class="arrow">→</span>
+        </button>
+
+        <!-- PRIVACY INSPECTOR LINK — the wire demo stays one tap away forever -->
+        <button id="openPrivacyLive" class="link-row quiet" type="button">
+          What leaves this device
+          <span class="arrow">→</span>
+        </button>
+      </div>
+
+      <!-- SETTINGS DRAWER -->
+      <div id="settingsPanel" class="settings">
+        <div class="settings-title">Settings</div>
+
+        <div class="setting-row">
+          <div>
+            <div class="label">Theme</div>
+            <div class="hint">Saved locally on this device</div>
+          </div>
+          <div class="segmented" id="themeSegmented">
+            <button type="button" data-theme-pick="light">Light</button>
+            <button type="button" data-theme-pick="dark" class="active">Dark</button>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="label">API host</div>
+            <div class="hint">Dev — switching usually needs a relink</div>
+          </div>
+          <div class="segmented" id="apiSegmented">
+            <button type="button" data-api-pick="https://cribble.dev">prod</button>
+            <button type="button" data-api-pick="http://localhost:3000">:3000</button>
+            <button type="button" data-api-pick="http://localhost:3001">:3001</button>
+          </div>
+        </div>
+
+        <div class="settings-foot">
+          <span class="meta"><span id="versionLabel">v2.6.0</span> · <span id="deviceShort">—</span> · <span id="apiHost">cribble.dev</span></span>
+          <button id="resetBtn" class="danger-link" type="button">Reset link</button>
+        </div>
+      </div>
+
+    </section>
+
+  </main>
+
+  <!-- SYNC ORB — floating "AI confirming" bubble shown while syncing -->
+  <div id="syncOrbOverlay" class="sync-orb-overlay" hidden>
+    <div class="sync-orb-bubble">
+      <div class="sync-orb-visual">
+        <canvas id="syncOrbCanvas" aria-hidden="true"></canvas>
+        <svg class="sync-orb-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M20 6 9 17l-5-5"/>
+        </svg>
+        <svg class="sync-orb-cross" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12"/>
+        </svg>
+      </div>
+      <div class="sync-orb-text">
+        <div id="syncOrbTitle" class="sync-orb-title">Syncing</div>
+        <div id="syncOrbWave" class="sync-orb-wave" aria-hidden="true">▁▁▁▁▁▁▁▁▁▁▁▁▁▁</div>
+      </div>
     </div>
   </div>
 
+  <script src="vendor/paper-shaders.js"></script>
+  <script src="config/ai-tools.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

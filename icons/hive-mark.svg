@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
+  <!-- Cribble hive mark. Geometry measured from the 1024px brand raster:
+       five rounded bars (pitch 158, height 120, r 60) + satellite dot.
+       Transparent background on purpose - this file doubles as the alpha
+       mask for the liquid-metal intro shader. -->
+  <defs>
+    <linearGradient id="hive" x1="512" y1="136" x2="512" y2="888" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFB347"/>
+      <stop offset="0.55" stop-color="#FF7A1F"/>
+      <stop offset="1" stop-color="#F2570A"/>
+    </linearGradient>
+  </defs>
+  <rect x="278" y="136" width="522" height="121" rx="60.5" fill="url(#hive)"/>
+  <circle cx="900" cy="196.5" r="60" fill="url(#hive)"/>
+  <rect x="103" y="294" width="721" height="120" rx="60" fill="url(#hive)"/>
+  <rect x="64" y="452" width="799" height="120" rx="60" fill="url(#hive)"/>
+  <rect x="103" y="610" width="721" height="120" rx="60" fill="url(#hive)"/>
+  <rect x="278" y="767" width="371" height="121" rx="60.5" fill="url(#hive)"/>
+</svg>

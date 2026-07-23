@@ -1,173 +1,313 @@
-// Cribble Content Script: Detects user activity and idle state, sends messages to background
+// Enhanced Cribble Extension - Content Script
+/* global isDomainTracked */
 
-const CRIBBLE_ACTIVITY_EVENTS = [
-  'mousedown', 'mousemove', 'keypress', 'scroll', 'click', 'touchstart'
-];
+// Singleton guard: prevent double-execution when both manifest content_scripts
+// and chrome.scripting.executeScript inject this file into the same page.
+if (window.__cribbleContentLoaded) {
+  // Already running in this page context — bail out immediately.
+  throw new Error('[Cribble Content] already loaded, skipping duplicate injection')
+}
+window.__cribbleContentLoaded = true
 
-let idleTimer;
-let isActive = false; // Start as inactive - require real user interaction
-let eventListenersAttached = false;
-let lastActivityTime = 0;
+let lastActivityTime = Date.now()
+let isPageActive = true
+let activityCheckInterval
+let visitStartTime = Date.now()
+// Guard so only ONE visit event is recorded per visit window (reset on SPA
+// path change) regardless of how many times trackVisit() is called
+// (timeout + 5s tick + beforeunload + cleanup).
+let visitRecorded = false
+// SPA navigations swap the path without re-injecting this script; the 5s
+// tick compares against this to restart the visit window on path change.
+let currentPathname = window.location.pathname
 
-function resetIdleTimer() {
-  clearTimeout(idleTimer);
-  const now = Date.now();
-  
-  // Debounce rapid activity events (max 1 message per 500ms)
-  if (now - lastActivityTime < 500) {
-    // Still reset the idle timer but don't send another message
-    idleTimer = setTimeout(handleIdleTimeout, 30000);
-    return;
-  }
-  lastActivityTime = now;
-  
-  if (!isActive) {
-    isActive = true;
-    console.log('[Cribble Content] User became active on:', window.location.hostname);
-    chrome.runtime.sendMessage({ type: 'USER_ACTIVITY' }).catch((error) => {
-      console.log('[Cribble Content] Failed to send USER_ACTIVITY:', error.message);
-    });
-  }
-  
-  idleTimer = setTimeout(handleIdleTimeout, 30000); // 30s idle timeout
+const ACTIVITY_TIMEOUT = 30000
+const ACTIVITY_CHECK_INTERVAL = 5000
+const MIN_VISIT_DURATION = 2000
+
+// config/ai-tools.js is injected ahead of this file (manifest js order and
+// the background's executeScript files order). Fall back to the old
+// track-everything behavior if the registry somehow failed to load — the
+// background's sender-URL check remains the authoritative filter.
+function isCurrentPathTracked() {
+  return typeof isDomainTracked === 'function'
+    ? isDomainTracked(window.location.hostname, window.location.pathname)
+    : true
 }
 
-function handleIdleTimeout() {
-  if (isActive) {
-    isActive = false;
-    console.log('[Cribble Content] User went idle on:', window.location.hostname);
-    chrome.runtime.sendMessage({ type: 'USER_IDLE' }).catch((error) => {
-      console.log('[Cribble Content] Failed to send USER_IDLE:', error.message);
-    });
-  }
-}
-
-// Cleanup function to prevent memory leaks
-function cleanup() {
-  console.log('[Cribble Content] Cleaning up event listeners and timers');
-  
-  // Clear timer
-  if (idleTimer) {
-    clearTimeout(idleTimer);
-    idleTimer = null;
-  }
-  
-  // Remove event listeners
-  if (eventListenersAttached) {
-    CRIBBLE_ACTIVITY_EVENTS.forEach(event => {
-      document.removeEventListener(event, resetIdleTimer, true);
-    });
-    eventListenersAttached = false;
-  }
-  
-  // Send final idle state if was active
-  if (isActive) {
-    isActive = false;
-    chrome.runtime.sendMessage({ type: 'USER_IDLE' }).catch(() => {
-      // Ignore errors if background script isn't ready
-    });
-  }
-}
-
-// Listen for messages from background script
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message.type === 'EXTENSION_RE_ENABLED') {
-    console.log('[Cribble Content] Extension re-enabled, resetting activity state');
-    isActive = false; // Reset to inactive state
-    clearTimeout(idleTimer); // Clear any existing timer
-    resetIdleTimer(); // Restart the idle timer
-  } else if (message.type === 'TAB_ACTIVATED') {
-    console.log('[Cribble Content] Tab activated, checking for immediate activity');
-    // When tab is activated, immediately check if we should be active
-    if (document.hasFocus() && document.visibilityState === 'visible') {
-      console.log('[Cribble Content] Tab is visible and focused, triggering activity');
-      resetIdleTimer();
+// After an extension reload/update this orphaned copy of the script keeps
+// running, and its chrome.runtime calls then throw synchronously ("Extension
+// context invalidated") — the async .catch alone can't stop the 5s tick from
+// spamming the page console. On that throw, clear the interval so the orphan
+// goes quiet; the freshly injected script (new context) takes over tracking.
+function sendTrackingMessage(payload) {
+  try {
+    chrome.runtime.sendMessage(payload).catch(() => {})
+  } catch {
+    if (activityCheckInterval) {
+      clearInterval(activityCheckInterval)
+      activityCheckInterval = null
     }
   }
-});
+}
 
-// Listen for visibility changes (tab switching)
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') {
-    console.log('[Cribble Content] Tab became visible, checking for activity');
-    // When tab becomes visible, check if we should immediately be active
-    if (document.hasFocus()) {
-      console.log('[Cribble Content] Tab is focused on visibility change, triggering activity');
-      resetIdleTimer();
-    }
+function trackActivity() {
+  const now = Date.now()
+
+  // SPA navigations swap the path under us without a re-injection. Restart
+  // the visit window so an SPA entry into a tracked path (e.g.
+  // huggingface.co/blog → /chat) can record a fresh visit.
+  if (window.location.pathname !== currentPathname) {
+    currentPathname = window.location.pathname
+    visitRecorded = false
+    visitStartTime = now
+  }
+
+  if (!visitRecorded && now - visitStartTime >= MIN_VISIT_DURATION && isCurrentPathTracked()) {
+    trackVisit()
+  }
+
+  if (!isPageActive) return
+  // Untracked paths on broad-pattern hosts (e.g. huggingface.co outside
+  // /chat and /spaces) would otherwise wake the service worker every 5s
+  // just for the background to discard the event.
+  if (!isCurrentPathTracked()) return
+
+  const timeSinceLastActivity = now - lastActivityTime
+  if (timeSinceLastActivity < ACTIVITY_TIMEOUT) {
+    // No domain/pathname on the wire: the background attributes tracking
+    // events to the sender tab's real URL only.
+    sendTrackingMessage({
+      type: 'TRACK_ACTIVE_TIME',
+      duration: ACTIVITY_CHECK_INTERVAL
+    })
+  }
+}
+
+function resetActivityTimer() {
+  lastActivityTime = Date.now()
+  if (!isPageActive) {
+    isPageActive = true
+  }
+}
+
+function handleVisibilityChange() {
+  if (document.hidden) {
+    isPageActive = false
   } else {
-    console.log('[Cribble Content] Tab became hidden');
-    // When tab becomes hidden, send idle immediately
-    if (isActive) {
-      isActive = false;
-      clearTimeout(idleTimer);
-      chrome.runtime.sendMessage({ type: 'USER_IDLE' }).catch(() => {});
+    isPageActive = true
+    resetActivityTimer()
+  }
+}
+
+function trackVisit() {
+  // Idempotency guard: only send one TRACK_VISIT per visit window (reset on
+  // SPA path change). This prevents the setTimeout(trackVisit,
+  // MIN_VISIT_DURATION) in initializeTracking AND the beforeunload listener
+  // in cleanup from both firing (or the two beforeunload listeners that
+  // previously existed from setupEventListeners + the module-level
+  // window.addEventListener call).
+  if (visitRecorded) return
+  // Checked BEFORE visitRecorded is set: an untracked-path visit must not
+  // burn the once-per-window guard, or a later SPA entry into a tracked
+  // path could never record.
+  if (!isCurrentPathTracked()) return
+  const visitDuration = Date.now() - visitStartTime
+  if (visitDuration < MIN_VISIT_DURATION) return
+  visitRecorded = true
+
+  sendTrackingMessage({
+    type: 'TRACK_VISIT',
+    duration: visitDuration
+  })
+}
+
+function setupEventListeners() {
+  ;['mousedown', 'mousemove', 'keypress', 'scroll', 'touchstart', 'click'].forEach((eventName) => {
+    document.addEventListener(eventName, resetActivityTimer, { passive: true })
+  })
+
+  document.addEventListener('visibilitychange', handleVisibilityChange)
+  // Use cleanup() so the interval is also cleared on unload.
+  // trackVisit() inside cleanup() is idempotent (visitRecorded guard),
+  // so calling it here AND from the setTimeout in initializeTracking()
+  // produces exactly one TRACK_VISIT message per session.
+  window.addEventListener('beforeunload', cleanup)
+  window.addEventListener('focus', () => {
+    isPageActive = true
+    resetActivityTimer()
+  })
+  window.addEventListener('blur', () => {
+    isPageActive = false
+  })
+}
+
+function safePostToWindow(payload) {
+  try {
+    window.postMessage(payload, window.location.origin)
+  } catch {}
+}
+
+// Exact origins only — deliberately NOT *.cribble.dev, so an XSS on a random
+// subdomain cannot drive the handshake. Keep in sync with the allowlists in
+// handlers/messages.js and lib/device-state.js.
+const DASHBOARD_ORIGINS = [
+  'https://cribble.dev',
+  'https://www.cribble.dev',
+  'http://localhost:3000',
+  'http://localhost:3001'
+]
+
+function isDashboardOrigin() {
+  return DASHBOARD_ORIGINS.includes(window.location.origin)
+}
+
+function communicateWithDashboard() {
+  if (!isDashboardOrigin()) return
+
+  const runtimeMessageHandler = (message) => {
+    if (!message || typeof message.type !== 'string') return
+
+    if (message.type === 'SCORE_UPDATE') {
+      safePostToWindow({
+        type: 'CRIBBLE_POINTS_EARNED',
+        points: message.data && typeof message.data.increment === 'number' ? message.data.increment : 0,
+        domain: message.data && typeof message.data.domain === 'string' ? message.data.domain : 'unknown',
+        newScore: message.data ? message.data.newScore : undefined,
+        todayScore: message.data ? message.data.todayScore : undefined
+      })
+      return
+    }
+
+    if (message.type === 'REGISTRATION_CHANGED') {
+      safePostToWindow({
+        type: 'CRIBBLE_EXTENSION_DETECTED',
+        uuid: typeof message.deviceUuid === 'string' ? message.deviceUuid : null,
+        userId: typeof message.userId === 'number' ? message.userId : null,
+        isRegistered: !!message.isDeviceRegistered,
+        hasSyncToken: !!message.hasSyncToken
+      })
     }
   }
-});
 
-// Listen for window focus changes
-window.addEventListener('focus', () => {
-  console.log('[Cribble Content] Window gained focus, triggering activity');
-  resetIdleTimer();
-});
+  chrome.runtime.onMessage.addListener(runtimeMessageHandler)
 
-window.addEventListener('blur', () => {
-  console.log('[Cribble Content] Window lost focus');
-  if (isActive) {
-    isActive = false;
-    clearTimeout(idleTimer);
-    chrome.runtime.sendMessage({ type: 'USER_IDLE' }).catch(() => {});
+  window.addEventListener('message', (event) => {
+    // Only accept messages posted by this page's own window — not iframes
+    // or opened windows that share the origin check via a crafted event.
+    if (event.source !== window) return
+    if (event.origin !== window.location.origin) return
+    if (!event.data || typeof event.data.type !== 'string') return
+
+    if (event.data.type === 'CRIBBLE_WEB_REQUEST_ID') {
+      chrome.runtime
+        .sendMessage({ type: 'GET_DEVICE_SNAPSHOT' })
+        .then((response) => {
+          if (!response || !response.success) {
+            safePostToWindow({ type: 'CRIBBLE_EXTENSION_ERROR', error: 'Failed to get device snapshot' })
+            return
+          }
+
+          safePostToWindow({
+            type: 'CRIBBLE_EXTENSION_DETECTED',
+            uuid: response.deviceUuid,
+            userId: response.userId,
+            isRegistered: response.isRegistered,
+            hasSyncToken: !!response.hasSyncToken,
+            queueSize: response.queueSize
+          })
+        })
+        .catch(() => {
+          safePostToWindow({
+            type: 'CRIBBLE_EXTENSION_ERROR',
+            error: 'Failed to get device snapshot'
+          })
+        })
+      return
+    }
+
+    if (event.data.type === 'CRIBBLE_DEVICE_REGISTERED') {
+      if (event.data.success && event.data.deviceUuid && event.data.userId) {
+        chrome.runtime
+          .sendMessage({
+            type: 'SETUP_REGISTRATION_COMPLETE',
+            deviceUuid: event.data.deviceUuid,
+            userId: event.data.userId,
+            ...(typeof event.data.syncToken === 'string' && event.data.syncToken
+              ? { syncToken: event.data.syncToken }
+              : {})
+          })
+          .then((response) => {
+            if (!response || !response.success) {
+              safePostToWindow({
+                type: 'CRIBBLE_EXTENSION_ERROR',
+                error: (response && response.error) || 'Registration mismatch'
+              })
+            }
+          })
+          .catch((error) => {
+            safePostToWindow({
+              type: 'CRIBBLE_EXTENSION_ERROR',
+              error: error && error.message ? error.message : 'Registration setup failed'
+            })
+          })
+      }
+      return
+    }
+
+    if (event.data.type === 'CRIBBLE_WEB_FORCE_SYNC') {
+      chrome.runtime
+        .sendMessage({ type: 'FORCE_SYNC' })
+        .then((response) => {
+          if (response && response.success) {
+            safePostToWindow({
+              type: 'CRIBBLE_SYNC_COMPLETE',
+              success: true,
+              response
+            })
+          } else {
+            safePostToWindow({
+              type: 'CRIBBLE_EXTENSION_ERROR',
+              error: (response && response.error) || 'Force sync failed'
+            })
+          }
+        })
+        .catch((error) => {
+          safePostToWindow({
+            type: 'CRIBBLE_EXTENSION_ERROR',
+            error: (error && error.message) || 'Force sync failed'
+          })
+        })
+    }
+  })
+
+  // Dev convenience: visiting the local dashboard repoints sync at localhost.
+  // Restricted to the two exact localhost origins — cribble.dev is already
+  // the stored default, and writing arbitrary origins here would bypass the
+  // message-layer allowlist and redirect the sync token POST.
+  if (window.location.origin === 'http://localhost:3000' || window.location.origin === 'http://localhost:3001') {
+    try {
+      chrome.storage.local.set({ apiBaseUrl: window.location.origin }).catch(() => {})
+    } catch {}
   }
-});
-
-// Set up event listeners
-if (!eventListenersAttached) {
-  CRIBBLE_ACTIVITY_EVENTS.forEach(event => {
-    document.addEventListener(event, resetIdleTimer, true);
-  });
-  eventListenersAttached = true;
-  console.log('[Cribble Content] Event listeners attached for:', CRIBBLE_ACTIVITY_EVENTS.join(', '));
 }
 
-// Cleanup on page unload
-window.addEventListener('beforeunload', cleanup);
-window.addEventListener('pagehide', cleanup);
-
-// Initialize timer but don't mark as active yet
-resetIdleTimer();
-
-// Notify background script that content script is ready (with retry logic)
-function notifyReady() {
-  chrome.runtime.sendMessage({ 
-    type: 'CONTENT_SCRIPT_READY', 
-    domain: window.location.hostname 
-  }).then(() => {
-    console.log('[Cribble Content] Successfully notified background script ready');
-  }).catch((error) => {
-    console.log('[Cribble Content] Failed to notify ready, retrying in 1s:', error.message);
-    // Retry after 1 second if background script isn't ready
-    setTimeout(notifyReady, 1000);
-  });
+function initializeTracking() {
+  setupEventListeners()
+  activityCheckInterval = setInterval(trackActivity, ACTIVITY_CHECK_INTERVAL)
+  setTimeout(trackVisit, MIN_VISIT_DURATION)
+  communicateWithDashboard()
 }
 
-// Wait a bit for background script to be ready, then notify
-setTimeout(notifyReady, 100);
-
-// Check if user is already active (multiple checks for reliability)
-setTimeout(() => {
-  if (document.hasFocus() && document.visibilityState === 'visible' && !isActive) {
-    console.log('[Cribble Content] Page has focus on load, simulating initial activity');
-    resetIdleTimer();
+function cleanup() {
+  if (activityCheckInterval) {
+    clearInterval(activityCheckInterval)
   }
-}, 200); // Reduced from 500ms to 200ms
+  trackVisit()
+}
 
-// Additional check after a bit more time
-setTimeout(() => {
-  if (document.hasFocus() && document.visibilityState === 'visible' && !isActive) {
-    console.log('[Cribble Content] Secondary focus check - triggering activity');
-    resetIdleTimer();
-  }
-}, 1000);
-
-console.log('[Cribble Content] Activity detection initialized on:', window.location.hostname); 
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initializeTracking)
+} else {
+  initializeTracking()
+}
