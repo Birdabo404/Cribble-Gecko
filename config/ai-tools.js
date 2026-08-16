@@ -126,7 +126,8 @@
     const pathPrefixes = tool.pathPrefixes || (tool.pathPrefix ? [tool.pathPrefix] : null)
     if (!pathPrefixes) return true
     if (typeof pathname !== 'string') return false
-    return pathPrefixes.some((prefix) => pathname.startsWith(prefix))
+    // Segment boundary: github.com/copilotkit must not count as /copilot.
+    return pathPrefixes.some((prefix) => pathname === prefix || pathname.startsWith(prefix + '/'))
   }
 
   globalScope.AI_TOOLS = Object.freeze(AI_TOOLS)
