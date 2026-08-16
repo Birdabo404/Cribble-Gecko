@@ -6,7 +6,8 @@
   "scripts": {
     "build": "sh build.sh",
     "mask": "node gen-mask.js",
-    "shots": "node preview-shots.js"
+    "shots": "node preview-shots.js",
+    "store-shots": "node store-shots.js"
   },
   "dependencies": {
     "@paper-design/shaders": "^0.0.77",
