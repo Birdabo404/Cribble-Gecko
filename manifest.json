@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Cribble - AI Usage Tracker",
-  "version": "2.6.0",
+  "version": "2.6.1",
   "description": "Track your AI tool usage and compete on the global leaderboard",
   "minimum_chrome_version": "120",
 
