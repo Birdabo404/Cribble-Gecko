@@ -10,7 +10,10 @@ if (window.__cribbleContentLoaded) {
 window.__cribbleContentLoaded = true
 
 let lastActivityTime = Date.now()
-let isPageActive = true
+// Tabs opened in the background (ctrl-click, window.open, prerender) start
+// hidden; don't presume activity until the tab is actually visible —
+// visibilitychange only fires on a change, so a true default would stick.
+let isPageActive = !document.hidden
 let activityCheckInterval
 let visitStartTime = Date.now()
 // Guard so only ONE visit event is recorded per visit window (reset on SPA
@@ -55,12 +58,20 @@ function trackActivity() {
   const now = Date.now()
 
   // SPA navigations swap the path under us without a re-injection. Restart
-  // the visit window so an SPA entry into a tracked path (e.g.
-  // huggingface.co/blog → /chat) can record a fresh visit.
+  // the visit window ONLY when the previous path was untracked, so an SPA
+  // entry into a tracked path (e.g. huggingface.co/blog → /chat) records a
+  // fresh visit. A tracked → tracked change (switching ChatGPT/Claude
+  // conversations) must NOT mint a new visit — one visit per page-load
+  // session.
   if (window.location.pathname !== currentPathname) {
+    const wasTracked = typeof isDomainTracked === 'function'
+      ? isDomainTracked(window.location.hostname, currentPathname)
+      : true
     currentPathname = window.location.pathname
-    visitRecorded = false
-    visitStartTime = now
+    if (!wasTracked) {
+      visitRecorded = false
+      visitStartTime = now
+    }
   }
 
   if (!visitRecorded && now - visitStartTime >= MIN_VISIT_DURATION && isCurrentPathTracked()) {
@@ -114,6 +125,10 @@ function trackVisit() {
   if (!isCurrentPathTracked()) return
   const visitDuration = Date.now() - visitStartTime
   if (visitDuration < MIN_VISIT_DURATION) return
+  // Background-opened / prerendered tabs must not book a visit sight-unseen.
+  // Checked before visitRecorded is burned, so once the tab actually becomes
+  // visible a later tick records the visit normally.
+  if (document.hidden) return
   visitRecorded = true
 
   sendTrackingMessage({
@@ -133,6 +148,15 @@ function setupEventListeners() {
   // so calling it here AND from the setTimeout in initializeTracking()
   // produces exactly one TRACK_VISIT message per session.
   window.addEventListener('beforeunload', cleanup)
+  // cleanup() on beforeunload cleared the activity interval, but a bfcache
+  // (back/forward) restore revives the page without re-running this script,
+  // leaving tracking dead — restart it.
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted && !activityCheckInterval) {
+      lastActivityTime = Date.now()
+      activityCheckInterval = setInterval(trackActivity, ACTIVITY_CHECK_INTERVAL)
+    }
+  })
   window.addEventListener('focus', () => {
     isPageActive = true
     resetActivityTimer()
@@ -302,6 +326,9 @@ function initializeTracking() {
 function cleanup() {
   if (activityCheckInterval) {
     clearInterval(activityCheckInterval)
+    // Nulled (not just cleared) so the pageshow bfcache handler can tell
+    // the interval is dead and restart it.
+    activityCheckInterval = null
   }
   trackVisit()
 }
