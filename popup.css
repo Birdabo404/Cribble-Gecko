@@ -1088,7 +1088,6 @@ section[data-screen='privacy'] .btn-row {
   border-radius: 7px;
   overflow: hidden;
 }
-#apiSegmented button { padding: 5px 9px; }
 .segmented button {
   font-family: var(--font-display);
   font-size: 11px;

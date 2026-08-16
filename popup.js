@@ -39,10 +39,6 @@
 
   const PROD_URL = 'https://cribble.dev'
 
-  // Selectable sync targets. Must stay a subset of the exact-origin allowlist
-  // in lib/device-state.js — anything else is silently ignored there.
-  const API_HOSTS = [PROD_URL, 'http://localhost:3000', 'http://localhost:3001']
-
   const WIZARD_STEPS = ['welcome', 'privacy', 'link']
 
   const LIVE_REFRESH_MS = 2_500
@@ -118,7 +114,6 @@
 
   const settingsPanel  = $('settingsPanel')
   const themeSegmented = $('themeSegmented')
-  const apiSegmented   = $('apiSegmented')
   const resetBtn       = $('resetBtn')
   const versionLabel   = $('versionLabel')
   const deviceShort    = $('deviceShort')
@@ -1852,11 +1847,9 @@
       setStatusPill('live', 'Live')
     }
 
-    // Settings drawer content stays live even when unlinked — switching the
-    // API host is part of the relink path.
+    // Settings drawer content stays live even when unlinked.
     deviceShort.textContent = shortUuid(device.deviceUuid)
     apiHostLabel.textContent = apiBaseUrl.replace(/^https?:\/\//, '')
-    renderApiSegmented()
 
     if (!connected) return
 
@@ -1869,12 +1862,6 @@
     renderLevel()
     renderTools()
     renderSyncRow()
-  }
-
-  function renderApiSegmented () {
-    $$('#apiSegmented button').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.apiPick === apiBaseUrl)
-    })
   }
 
   // ─── LIVE LOOPS ──────────────────────────────────────────────────────────
@@ -1951,25 +1938,6 @@
   themeSegmented?.addEventListener('click', (event) => {
     const pick = event.target?.dataset?.themePick
     if (pick === 'light' || pick === 'dark') void setTheme(pick)
-  })
-
-  apiSegmented?.addEventListener('click', async (event) => {
-    const pick = event.target?.dataset?.apiPick
-    if (!pick || !API_HOSTS.includes(pick) || pick === apiBaseUrl) return
-
-    apiBaseUrl = pick
-    renderApiSegmented()
-    apiHostLabel.textContent = pick.replace(/^https?:\/\//, '')
-    try { await chrome.storage.local.set({ apiBaseUrl: pick }) } catch {}
-
-    // Verify against the new host right away so the link state shown is for
-    // this host, not a stale one. Tokens are per-host, so flipping typically
-    // surfaces the relink card until the dashboard handshake re-issues one.
-    // force skips the 5s reconcile cooldown, which the popup-open reconcile
-    // has usually just armed — without it this check returns the OLD host's
-    // cached result.
-    await bgSend({ type: 'RECONCILE_REGISTRATION', force: true })
-    await refreshAll()
   })
 
   onboardCopyBtn?.addEventListener('click', async () => {
