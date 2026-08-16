@@ -6,6 +6,8 @@
 //   manifest.json on disk is never modified).
 // - Ships only runtime files: no dist/, scripts/, vendor-build/, README,
 //   preview harness, SVG icon sources, or dotfiles.
+// - Fails if any staged .js still contains debug instrumentation
+//   (127.0.0.1 beacons or "#region agent log" blocks).
 //
 // Usage: node scripts/package-store.mjs
 // Output: dist/cribble-extension-v<version>-store.zip
@@ -52,6 +54,27 @@ function shouldShip(src) {
   return true;
 }
 
+// Guard: no staged JS may ship debug instrumentation (127.0.0.1 beacons or
+// "#region agent log" blocks). scripts/ itself is never staged, so this
+// file's own literals cannot trip it.
+const DEBUG_JS_PATTERN = /127\.0\.0\.1|#region agent log/;
+
+function assertNoDebugJs(dir, root = dir) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      assertNoDebugJs(full, root);
+    } else if (
+      entry.name.endsWith('.js') &&
+      DEBUG_JS_PATTERN.test(fs.readFileSync(full, 'utf8'))
+    ) {
+      throw new Error(
+        `staged JS still contains debug instrumentation: ${path.relative(root, full)}`,
+      );
+    }
+  }
+}
+
 function main() {
   const manifest = JSON.parse(
     fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'),
@@ -78,6 +101,8 @@ function main() {
       path.join(staging, 'manifest.json'),
       JSON.stringify(sanitized, null, 2) + '\n',
     );
+
+    assertNoDebugJs(staging);
 
     fs.mkdirSync(path.join(ROOT, 'dist'), { recursive: true });
     fs.rmSync(zipPath, { force: true });
