@@ -231,7 +231,7 @@ void main() {
       this.ownerDocument = parentElement.ownerDocument;
       if (!this.ownerDocument.querySelector("style[data-paper-shader]")) {
         const styleElement = this.ownerDocument.createElement("style");
-        styleElement.innerHTML = defaultStyle;
+        styleElement.textContent = defaultStyle;
         styleElement.setAttribute("data-paper-shader", "");
         this.ownerDocument.head.prepend(styleElement);
       }

@@ -3,12 +3,31 @@
   "name": "Cribble - AI Usage Tracker",
   "version": "2.6.1",
   "description": "Track your AI tool usage and compete on the global leaderboard",
-  "minimum_chrome_version": "120",
+  "minimum_chrome_version": "121",
+
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "cribble@cribble.dev",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": [
+          "authenticationInfo",
+          "browsingActivity",
+          "personallyIdentifyingInfo",
+          "websiteActivity"
+        ]
+      }
+    },
+    "gecko_android": {
+      "strict_min_version": "142.0"
+    }
+  },
 
   "permissions": [
     "storage",
     "scripting",
-    "alarms"
+    "alarms",
+    "webNavigation"
   ],
 
   "host_permissions": [
@@ -137,7 +156,14 @@
   ],
 
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "background.js",
+    "scripts": [
+      "config/ai-tools.js",
+      "lib/device-state.js",
+      "lib/sync-queue.js",
+      "handlers/messages.js",
+      "background.js"
+    ]
   },
 
   "content_scripts": [

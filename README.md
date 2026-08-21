@@ -1,16 +1,20 @@
-# cribble-extension
+# Cribble-Gecko
 
-Chrome (MV3, `minimum_chrome_version` 120) extension that tracks time on AI
-tools (ChatGPT, Claude, Cursor, Gemini, etc.), batches events locally, and
-syncs them to the Cribble dashboard. Plain JS, no build step — load the folder
-as an unpacked extension.
+Firefox / Gecko (MV3, `strict_min_version` 140) port of the Cribble AI usage
+tracker. Tracks time on AI tools (ChatGPT, Claude, Cursor, Gemini, etc.),
+batches events locally, and syncs them to the Cribble dashboard. Plain JS, no
+build step — load the folder as a temporary add-on via `about:debugging`.
+
+This tree is a sibling of `cribble-extension` (the Chromium listing). Keep
+behaviour aligned; engine-specific differences live in the manifest and a
+few load-path / sender-check branches.
 
 ## Files
 
 | File                   | Role |
 |------------------------|------|
-| `manifest.json`        | MV3 manifest (v2.6.0). Host + content-script matchlist for AI domains; path-scoped for `x.com/i/grok` and `github.com/copilot`. Permissions: `storage`, `scripting`, `alarms` only (no `tabs` — tab URLs are visible via host permissions where needed). |
-| `background.js`        | Service worker. Wires the modules below via `importScripts`, owns `chrome.alarms` scheduling (30s sync, 5min reconcile), programmatic content-script injection (incl. SPA navigations via `changeInfo.url`), and push delivery to open dashboard tabs via `tabs.sendMessage` (runtime broadcasts never reach content scripts). |
+| `manifest.json`        | MV3 manifest (v2.6.1). Host + content-script matchlist for AI domains; path-scoped for `x.com/i/grok` and `github.com/copilot`. Dual `background` key (Chrome 121+ `service_worker` + Firefox `scripts`). Gecko id `cribble@cribble.dev`; minimum Firefox 140 desktop / 142 Android for built-in data consent. Permissions: `storage`, `scripting`, `alarms`, `webNavigation` (no `tabs` — tab URLs are visible via host permissions where needed). |
+| `background.js`        | Background script. Wires the modules below (`importScripts` in a service worker; `background.scripts` on Firefox event pages), owns `chrome.alarms` scheduling (30s sync, 5min reconcile), programmatic content-script injection (SPA via `tabs.onUpdated` + `webNavigation.onHistoryStateUpdated`), and push delivery to open dashboard tabs via `tabs.sendMessage` (runtime broadcasts never reach content scripts). |
 | `config/ai-tools.js`   | `AI_TOOLS` registry + `resolveTool()` / `isDomainTracked()` (subdomain walk, per-domain path prefixes). |
 | `lib/device-state.js`  | Device UUID, registration state, `apiBaseUrl` (exact-origin allowlist), sync token storage, server reconcile (`/api/device/verify`). |
 | `lib/sync-queue.js`    | Event queue + batched POST to `/api/extension/sync`, authenticated with the `X-Cribble-Device-Token` header. Failure retry via a one-shot `chrome.alarms` alarm, backoff clamped between a 30s floor (Chrome's alarm minimum) and a 60s cap. |
@@ -100,11 +104,11 @@ Each module is an IIFE attaching factories to the global scope (`self`), so
 | `RESET_DEVICE_LINK`           | Unlink device (clears userId, registration, token) |
 | `SCORE_UPDATE` / `REALTIME_UPDATE` / `QUEUE_SIZE_CHANGED` / `SYNC_COMPLETE` / `RELINK_REQUIRED` / `REGISTRATION_CHANGED` / `ACCOUNT_SWITCHED` | Pushed bg → popup |
 
-## Packaging for the Chrome Web Store
+## Packaging for AMO (addons.mozilla.org)
 
 ```bash
 node scripts/package-store.mjs
-# → dist/cribble-extension-v<version>-store.zip
+# → dist/cribble-gecko-v<version>-amo.zip
 ```
 
 The script reads the version from `manifest.json`, stages only the runtime
@@ -112,46 +116,49 @@ files (manifest, `background.js`, `content.js`, popup files, `config/`,
 `lib/`, `handlers/`, `fonts/`, `icons/`, `vendor/`), and strips the dev-only
 `http://localhost/*` pattern from `host_permissions` and
 `content_scripts[].matches` in the packaged copy — the working
-`manifest.json` on disk is never modified. Dev-only artifacts
+`manifest.json` on disk is never modified. It also removes the Chrome-only
+`background.service_worker` entry so AMO receives a Firefox-native manifest
+without an ignored-key warning. Dev-only artifacts
 (`preview-handshake.html`, `.preview-shots/`, `vendor-build/`, `scripts/`,
 `README.md`, dotfiles, the SVG icon sources) are excluded, and the script
 fails if `localhost` survives anywhere in the packaged manifest.
 
 ### Submission checklist
 
-- **Visibility**: Unlisted during the invite beta (flip to Public later, no
-  re-review of the zip needed for a visibility change).
+- **Visibility**: Unlisted during the invite beta (flip to Public later).
 - **Privacy policy URL**: `https://cribble.dev/privacy`.
 - **Single-purpose description**: the extension does one thing — measures
   time spent on AI tools and syncs it to the user's Cribble dashboard.
-- **Screenshots**: 1–5 images at 1280×800.
+- **Screenshots**: 1–5 images at 1280×800 (AMO also accepts 2400×1800).
+- **Data collection**: `authenticationInfo` + `browsingActivity` +
+  `personallyIdentifyingInfo` + `websiteActivity`. The extension transmits a
+  sync token, device/account identifiers, tool domains, and active-time
+  duration — never prompts, replies, files, or page content. New AMO listings
+  must declare transmitted data; Firefox 140+ desktop / 142+ Android shows the
+  built-in consent prompt.
 - **Permission justifications**: the many AI-site host permissions exist
   because the extension measures time spent on those AI tools; the content
   script only reports an activity signal (event type + duration), which the
   background attributes to the sender tab's domain — never page content.
   `storage` holds the device state and event queue, `scripting` injects the
-  tracker on SPA navigations, `alarms` schedules sync/retry.
+  tracker on SPA navigations, `alarms` schedules sync/retry,
+  `webNavigation` sees history.pushState so path-scoped tools still inject.
 
 ## Local dev
 
+Load unpacked in Firefox: `about:debugging#/runtime/this-firefox` →
+**Load Temporary Add-on** → pick `manifest.json`. Temporary add-ons are
+cleared when Firefox restarts.
+
 The manifest matches `http://localhost/*` (host permission + content script;
 match patterns can't carry ports, so this covers any port — the extension
-still only ever *acts* on the exact `:3000`/`:3001` origins). Two ways to
-point the extension at a local backend:
+still only ever *acts* on the exact `:3000`/`:3001` origins). Visit the local
+dashboard at `http://localhost:3000` or `http://localhost:3001`; its content
+script repoints `apiBaseUrl` at that exact origin, then the normal dashboard
+handshake links the device. Visit the production dashboard to link against
+production again.
 
-1. **Settings switch** — popup → settings drawer → "API host" → pick `:3000`
-   or `:3001` (or `prod` to go back). This writes `apiBaseUrl`, immediately
-   re-verifies registration against the new host, and usually shows the
-   relink card — sync tokens are per-host, so link again via that host's
-   dashboard.
-2. **Auto-repoint** — just visit the local dashboard at
-   `http://localhost:3000` (or `:3001`); the content script repoints
-   `apiBaseUrl` at that origin, then sign in and the handshake links the
-   device within ~2s.
-
-Either way, `apiBaseUrl` is validated against the exact-origin allowlist in
-`lib/device-state.js` — arbitrary origins can never become the sync target.
-
-Before a store release, consider removing the `http://localhost/*` lines from
-`manifest.json` and the "API host" row from `popup.html` — they're harmless
-but are a dev-only surface.
+`apiBaseUrl` is validated against the exact-origin allowlist in
+`lib/device-state.js`, so arbitrary origins can never become the sync target.
+The AMO packaging command strips the localhost manifest permissions
+automatically; no source edit is needed before release.

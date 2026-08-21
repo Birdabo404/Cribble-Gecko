@@ -1,16 +1,19 @@
 #!/usr/bin/env node
-// Builds a Chrome Web Store-ready zip in dist/ from the extension source.
+// Builds an AMO-ready zip in dist/ from the extension source.
 //
 // - Strips the dev-only `http://localhost/*` pattern from host_permissions and
 //   content_scripts[].matches in the packaged manifest (the working
 //   manifest.json on disk is never modified).
+// - Removes background.service_worker from the AMO manifest. The source
+//   manifest intentionally carries both background forms so the unpacked tree
+//   remains cross-browser; Firefox runs background.scripts.
 // - Ships only runtime files: no dist/, scripts/, vendor-build/, README,
 //   preview harness, SVG icon sources, or dotfiles.
 // - Fails if any staged .js still contains debug instrumentation
 //   (127.0.0.1 beacons or "#region agent log" blocks).
 //
 // Usage: node scripts/package-store.mjs
-// Output: dist/cribble-extension-v<version>-store.zip
+// Output: dist/cribble-gecko-v<version>-amo.zip
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -42,6 +45,9 @@ function sanitizeManifest(manifest) {
   manifest.host_permissions = strip(manifest.host_permissions);
   for (const script of manifest.content_scripts) {
     script.matches = strip(script.matches);
+  }
+  if (manifest.background) {
+    delete manifest.background.service_worker;
   }
   return manifest;
 }
@@ -80,7 +86,7 @@ function main() {
     fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'),
   );
   const version = manifest.version;
-  const zipName = `cribble-extension-v${version}-store.zip`;
+  const zipName = `cribble-gecko-v${version}-amo.zip`;
   const zipPath = path.join(ROOT, 'dist', zipName);
 
   const staging = fs.mkdtempSync(path.join(os.tmpdir(), 'cribble-ext-store-'));

@@ -1,4 +1,4 @@
-/* One-off: screenshot the live-screen settings drawer with the API host row. */
+/* One-off: screenshot the current live-screen settings drawer. */
 const puppeteer = require('puppeteer-core')
 const path = require('path')
 
@@ -24,13 +24,8 @@ async function main () {
 
   await page.click('#settingsBtn')
   await new Promise((r) => setTimeout(r, 500))
-  await page.screenshot({ path: `${OUT}/settings-prod.png` })
-  console.log('shot settings-prod')
-
-  await page.click('#apiSegmented button[data-api-pick="http://localhost:3000"]')
-  await new Promise((r) => setTimeout(r, 700))
-  await page.screenshot({ path: `${OUT}/settings-localhost.png` })
-  console.log('shot settings-localhost')
+  await page.screenshot({ path: `${OUT}/settings.png` })
+  console.log('shot settings')
 
   await browser.close()
 }

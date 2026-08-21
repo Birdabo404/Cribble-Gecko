@@ -1,13 +1,14 @@
 // Enhanced Cribble Extension - Content Script
 /* global isDomainTracked */
 
-// Singleton guard: prevent double-execution when both manifest content_scripts
-// and chrome.scripting.executeScript inject this file into the same page.
-if (window.__cribbleContentLoaded) {
-  // Already running in this page context — bail out immediately.
-  throw new Error('[Cribble Content] already loaded, skipping duplicate injection')
-}
-window.__cribbleContentLoaded = true
+// Keep every lexical declaration inside an IIFE. Firefox gives all content
+// scripts from an extension one global scope per frame; evaluating this file
+// twice with top-level `let` declarations would fail during script setup,
+// before a singleton guard could run. The IIFE makes manifest injection and
+// scripting.executeScript safely idempotent in both Gecko and Chromium.
+;(function initCribbleContent() {
+  if (globalThis.__cribbleContentLoaded) return
+  globalThis.__cribbleContentLoaded = true
 
 let lastActivityTime = Date.now()
 // Tabs opened in the background (ctrl-click, window.open, prerender) start
@@ -148,9 +149,13 @@ function setupEventListeners() {
   // so calling it here AND from the setTimeout in initializeTracking()
   // produces exactly one TRACK_VISIT message per session.
   window.addEventListener('beforeunload', cleanup)
-  // cleanup() on beforeunload cleared the activity interval, but a bfcache
-  // (back/forward) restore revives the page without re-running this script,
-  // leaving tracking dead — restart it.
+  // Firefox can keep a content script attached after navigation (window
+  // props cleared, interval still live). pagehide is the portable "this
+  // document is going away" signal; trackVisit inside cleanup is idempotent.
+  window.addEventListener('pagehide', cleanup)
+  // cleanup() on beforeunload/pagehide cleared the activity interval, but a
+  // bfcache (back/forward) restore revives the page without re-running this
+  // script, leaving tracking dead — restart it.
   window.addEventListener('pageshow', (event) => {
     if (event.persisted && !activityCheckInterval) {
       lastActivityTime = Date.now()
@@ -338,3 +343,4 @@ if (document.readyState === 'loading') {
 } else {
   initializeTracking()
 }
+})()

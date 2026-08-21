@@ -11,7 +11,7 @@
   // third-party AI sites. Privileged operations must therefore be gated on
   // WHERE the message came from:
   //   - extension pages (popup): no sender.tab, URL under our own
-  //     chrome-extension:// origin
+  //     extension origin (chrome-extension:// or moz-extension://)
   //   - dashboard content script: tab on an exact allowlisted origin
   //   - any tracked-site content script: only tracking events, attributed
   //     to the sender tab's own URL (never a claimed domain)
@@ -44,10 +44,14 @@
 
   function isExtensionSender(sender) {
     if (!sender || sender.id !== chrome.runtime.id || sender.tab) return false
-    return (
-      typeof sender.url === 'string' &&
-      sender.url.startsWith(`chrome-extension://${chrome.runtime.id}/`)
-    )
+    if (typeof sender.url !== 'string' || !sender.url) return false
+    // runtime.id is the add-on id on Gecko (cribble@cribble.dev), not the
+    // UUID in moz-extension:// URLs. getURL('') is the portable origin.
+    try {
+      return sender.url.startsWith(chrome.runtime.getURL(''))
+    } catch {
+      return false
+    }
   }
 
   function isContentScriptSender(sender) {

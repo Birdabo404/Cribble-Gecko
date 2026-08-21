@@ -1,5 +1,10 @@
 /* global isDomainTracked, createDeviceStateStore, createSyncQueue, createMessageDispatcher */
-importScripts('config/ai-tools.js', 'lib/device-state.js', 'lib/sync-queue.js', 'handlers/messages.js')
+// Service workers (Chrome) need importScripts. Firefox MV3 uses an event page
+// and loads the same files via background.scripts — calling importScripts
+// there throws because it is not a worker global.
+if (typeof importScripts === 'function') {
+  importScripts('config/ai-tools.js', 'lib/device-state.js', 'lib/sync-queue.js', 'handlers/messages.js')
+}
 
 const DEFAULT_API_BASE_URL = 'https://cribble.dev'
 // Period of the recurring sync alarm created in startTimers (chrome.alarms,
@@ -30,16 +35,23 @@ function broadcastRuntime(payload) {
     chrome.runtime.sendMessage(payload, () => void chrome.runtime.lastError)
   } catch {}
 
-  try {
-    chrome.tabs.query({ url: DASHBOARD_TAB_URL_PATTERNS }, (tabs) => {
-      void chrome.runtime.lastError
-      for (const tab of tabs || []) {
-        if (typeof tab.id === 'number') {
-          chrome.tabs.sendMessage(tab.id, payload, () => void chrome.runtime.lastError)
+  // Query each origin pattern independently. The AMO package removes the
+  // localhost host permission; on browsers that reject an unauthorized URL
+  // filter, that one failed query must not suppress delivery to cribble.dev.
+  const deliveredTabIds = new Set()
+  for (const url of DASHBOARD_TAB_URL_PATTERNS) {
+    try {
+      chrome.tabs.query({ url }, (tabs) => {
+        void chrome.runtime.lastError
+        for (const tab of tabs || []) {
+          if (typeof tab.id === 'number' && !deliveredTabIds.has(tab.id)) {
+            deliveredTabIds.add(tab.id)
+            chrome.tabs.sendMessage(tab.id, payload, () => void chrome.runtime.lastError)
+          }
         }
-      }
-    })
-  } catch {}
+      })
+    } catch {}
+  }
 }
 
 const deviceState = createDeviceStateStore({ defaultApiBaseUrl: DEFAULT_API_BASE_URL })
@@ -64,10 +76,9 @@ const dispatcher = createMessageDispatcher({
 chrome.runtime.onMessage.addListener(dispatcher.onMessage)
 
 async function startTimers(options) {
-  // chrome.alarms survive MV3 service-worker suspension (setInterval does not).
-  // Sub-minute periods (0.5 min here) are only honoured on Chrome >= 120 —
-  // older Chrome silently clamps to 1 minute — hence the manifest's
-  // minimum_chrome_version of 120.
+  // chrome.alarms survive MV3 background suspension (setInterval does not).
+  // Alarm delivery can be delayed by either browser; opportunistic sync on
+  // queueEvent still covers active-use gaps between scheduled 30s runs.
   //
   // Recreating an alarm resets its countdown, and this runs on every worker
   // wake (~every 30-60s under active use) — unconditional creation kept
@@ -181,6 +192,16 @@ chrome.tabs.onActivated.addListener(async (activeInfo) => {
     }
   } catch {}
 })
+
+// Firefox is less consistent than Chrome about tabs.onUpdated + changeInfo.url
+// on history.pushState. webNavigation.onHistoryStateUpdated is the portable
+// SPA hook for path-scoped tools (x.com/i/grok, github.com/copilot).
+if (chrome.webNavigation && chrome.webNavigation.onHistoryStateUpdated) {
+  chrome.webNavigation.onHistoryStateUpdated.addListener((details) => {
+    if (!details || details.frameId !== 0 || typeof details.url !== 'string') return
+    maybeInjectTrackingScript(details.tabId, details.url)
+  })
+}
 
 chrome.runtime.onInstalled.addListener(() => {
   // Fresh install/update: re-arm the alarms unconditionally (creating over

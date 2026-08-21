@@ -31,5 +31,13 @@ VERSION=$(node -p "require('./node_modules/@paper-design/shaders/package.json').
  * toProcessedLiquidMetal (Poisson pre-processor). Never shipped.
  * Regenerate with vendor-build/build.sh. Do not edit by hand. */"
 
+# The upstream bundle assigns a constant stylesheet through innerHTML. Using
+# textContent is behaviorally identical here and avoids AMO's unsafe dynamic
+# markup warning. Keep the post-process alongside the generated bundles so a
+# vendor rebuild cannot silently reintroduce the warning.
+for BUNDLE in ../vendor/paper-shaders.js paper-shaders-dev.js; do
+  perl -0pi -e 's/styleElement\.innerHTML = defaultStyle;/styleElement.textContent = defaultStyle;/g' "$BUNDLE"
+done
+
 echo "vendor/paper-shaders.js written ($(wc -c < ../vendor/paper-shaders.js) bytes)"
 echo "vendor-build/paper-shaders-dev.js written ($(wc -c < paper-shaders-dev.js) bytes)"

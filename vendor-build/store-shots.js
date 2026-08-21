@@ -1,4 +1,4 @@
-/* Dev tool: builds the Chrome Web Store screenshot set (1280x800 PNGs).
+/* Dev tool: builds the AMO screenshot set (1280x800 PNGs).
 
    Phase 1 captures raw popup states through ../preview-handshake.html in
    headless Brave (real wall-clock waits, so the intro shader / privacy wire /
@@ -7,8 +7,8 @@
    #0a0a0a bg, #ff5c16 accent, Space Grotesk / Inter / JetBrains Mono).
 
    Usage:  node store-shots.js [shotName ...]     (default: all shots)
-   Raw:    ../.preview-shots/store-raw/           (gitignored)
-   Output: ../dist/store-assets/NN-name-1280x800.png (gitignored) */
+   Raw:    ../.preview-shots/amo-raw/             (gitignored)
+   Output: ../dist/amo-assets/NN-name-1280x800.png (gitignored) */
 const puppeteer = require('puppeteer-core')
 const fs = require('fs')
 const path = require('path')
@@ -17,8 +17,8 @@ const { execFileSync } = require('child_process')
 const BRAVE = '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser'
 const ROOT = path.resolve(__dirname, '..')
 const PAGE = 'file://' + path.join(ROOT, 'preview-handshake.html')
-const RAW = path.join(ROOT, '.preview-shots', 'store-raw')
-const OUT = path.join(ROOT, 'dist', 'store-assets')
+const RAW = path.join(ROOT, '.preview-shots', 'amo-raw')
+const OUT = path.join(ROOT, 'dist', 'amo-assets')
 
 const fileUrl = (rel) => 'file://' + path.join(ROOT, rel)
 
@@ -43,7 +43,7 @@ const SHOTS = {
   '03-intro': {
     query: '?screen=welcome',
     delay: 1400,
-    kicker: 'Chrome extension',
+    kicker: 'Firefox extension',
     title: 'Track your AI usage.\nCompete globally.',
     sub: 'Chat, coding, image, video, voice and music tools — 60+ tracked, one leaderboard.'
   },
@@ -173,13 +173,13 @@ async function main () {
     await page.screenshot({ path: rawPng })
     await page.close()
 
-    // Phase 2: compose onto the 1280x800 store canvas. The page must be a
+    // Phase 2: compose onto the 1280x800 AMO canvas. The page must be a
     // real file:// document — about:blank (setContent) can't load file://
     // subresources (popup capture, fonts, icon).
     const composePath = path.join(RAW, `${name}-compose.html`)
     fs.writeFileSync(composePath, composeHtml(shot, rawPng))
     // Render at 2x and downscale with sips so text is supersampled — a 1x
-    // render is visibly soft on Retina. The store demands exactly 1280x800.
+    // render is visibly soft on Retina. Keep the final asset at 1280x800.
     const canvas = await browser.newPage()
     await canvas.setViewport({ width: 1280, height: 800, deviceScaleFactor: 2 })
     await canvas.goto('file://' + composePath, { waitUntil: 'networkidle0' })
